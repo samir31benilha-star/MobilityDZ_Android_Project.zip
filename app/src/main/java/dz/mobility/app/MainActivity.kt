@@ -50,9 +50,89 @@ private enum class MainTab(val title: String) {
     HOME("الرئيسية"), ACTIVITY("نشاطي"), SERVICES("الخدمات"), ACCOUNT("حسابي"), SETTINGS("الإعدادات")
 }
 
+private fun securePrefs(context: Context) = EncryptedSharedPreferences.create(
+    context, "mobility_secure_prefs",
+    MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
+    EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+    EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+)
+private fun readAccessToken(context: Context): String? = try { securePrefs(context).getString("access_token", null) } catch (_: Exception) { null }
+private fun writeAccessToken(context: Context, token: String) { securePrefs(context).edit().putString("access_token", token).apply() }
+
+private suspend fun otpPost(path: String, payload: JSONObject): JSONObject = withContext(Dispatchers.IO) {
+    val base = BuildConfig.API_BASE_URL.trim().trimEnd("/")
+    if (base.isBlank()) throw IOException("عنوان الخادم غير مضبوط. يجب نشر API وضبط MOBILITY_API_BASE_URL.")
+    val body = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+    val request = Request.Builder().url("$base$path").post(body).build()
+    apiHttp.newCall(request).execute().use { response ->
+        val raw = response.body?.string().orEmpty()
+        val result = try { JSONObject(raw) } catch (_: Exception) { JSONObject() }
+        if (!response.isSuccessful) throw IOException(result.optString("error", "HTTP ${response.code}"))
+        result
+    }
+}
+
+@Composable
+private fun AuthScreen(onAuthenticated: (String) -> Unit, onDemo: () -> Unit) {
+    var phone by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
+    var codeSent by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("أدخل رقم هاتفك الجزائري لإنشاء حساب أو تسجيل الدخول") }
+    val scope = rememberCoroutineScope()
+    Column(Modifier.fillMaxSize().background(Bg).padding(22.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(Icons.Default.LocalTaxi, null, tint = Brand, modifier = Modifier.size(58.dp))
+        Spacer(Modifier.height(12.dp))
+        Text("Mobility DZ", fontSize = 29.sp, fontWeight = FontWeight.Bold, color = Dark)
+        Text("التنقل والخدمات في الجزائر", color = Muted)
+        Spacer(Modifier.height(24.dp))
+        Card(shape = RoundedCornerShape(22.dp)) {
+            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("تسجيل الدخول / إنشاء حساب", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Dark)
+                OutlinedTextField(value = phone, onValueChange = { phone = it }, modifier = Modifier.fillMaxWidth(), label = { Text("رقم الهاتف") }, placeholder = { Text("0550123456") }, leadingIcon = { Text("+213", fontWeight = FontWeight.Bold) }, singleLine = true)
+                if (codeSent) OutlinedTextField(value = code, onValueChange = { code = it.filter(Char::isDigit).take(10) }, modifier = Modifier.fillMaxWidth(), label = { Text("رمز SMS") }, placeholder = { Text("أدخل الرمز الذي وصلك") }, singleLine = true)
+                Text(message, color = Muted, fontSize = 12.sp)
+                Button(onClick = {
+                    scope.launch {
+                        busy = true
+                        message = "جارٍ الاتصال بالخادم..."
+                        try {
+                            if (!codeSent) {
+                                otpPost("/v1/auth/otp/start", JSONObject().put("phone", phone))
+                                codeSent = true
+                                message = "تم طلب الرمز. تحقق من رسائل هاتفك."
+                            } else {
+                                val result = otpPost("/v1/auth/otp/verify", JSONObject().put("phone", phone).put("code", code))
+                                val token = result.optString("accessToken")
+                                if (token.isBlank()) throw IOException("لم يُرجع الخادم رمز الدخول.")
+                                onAuthenticated(token)
+                            }
+                        } catch (e: Exception) { message = "تعذر إكمال العملية: ${e.message ?: "خطأ اتصال"}" }
+                        finally { busy = false }
+                    }
+                }, enabled = !busy && phone.isNotBlank() && (!codeSent || code.length >= 4), modifier = Modifier.fillMaxWidth().height(50.dp)) {
+                    if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Text(if (codeSent) "تحقق ودخول" else "إرسال رمز SMS")
+                }
+                if (codeSent) TextButton(onClick = { codeSent = false; code = ""; message = "يمكنك طلب رمز جديد." }) { Text("تغيير الرقم") }
+                OutlinedButton(onClick = onDemo, modifier = Modifier.fillMaxWidth()) { Text("الدخول بوضع تجريبي") }
+                Text("التسجيل الحقيقي يتطلب نشر الخادم وربط حساب Twilio. لن نعرض نجاحاً وهمياً.", color = Muted, fontSize = 10.sp)
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MobilityApp() {
+    val context = LocalContext.current
+    var accessToken by remember { mutableStateOf(readAccessToken(context)) }
+    var demoMode by remember { mutableStateOf(false) }
+    if (accessToken == null && !demoMode) {
+        MaterialTheme(colorScheme = lightColorScheme(primary = Brand, background = Bg, surface = Color.White)) {
+            AuthScreen(onAuthenticated = { token -> writeAccessToken(context, token); accessToken = token }, onDemo = { demoMode = true })
+        }
+        return
+    }
     var tab by remember { mutableStateOf(MainTab.HOME) }
     var driverMode by remember { mutableStateOf(false) }
     var activeRide by remember { mutableStateOf(false) }
