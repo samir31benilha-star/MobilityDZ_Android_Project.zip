@@ -3,8 +3,10 @@ package dz.mobility.app
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -20,6 +22,7 @@ import androidx.compose.ui.unit.sp
 private val Brand = Color(0xFF009879)
 private val Dark = Color(0xFF17232D)
 private val Bg = Color(0xFFF3F6F5)
+private val Muted = Color(0xFF718096)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -28,92 +31,303 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private enum class MainTab(val title: String) {
+    HOME("الرئيسية"), ACTIVITY("نشاطي"), SERVICES("الخدمات"), ACCOUNT("حسابي")
+}
+
 @Composable
 private fun MobilityApp() {
-    var tab by remember { mutableIntStateOf(0) }
-    MaterialTheme(colorScheme = lightColorScheme(primary = Brand, background = Bg)) {
-        Scaffold(containerColor = Bg, bottomBar = {
-            NavigationBar(containerColor = Color.White) {
-                NavigationBarItem(selected = tab == 0, onClick = { tab = 0 }, icon = { Icon(Icons.Default.Home, null) }, label = { Text("الرئيسية") })
-                NavigationBarItem(selected = tab == 1, onClick = { tab = 1 }, icon = { Icon(Icons.Default.ReceiptLong, null) }, label = { Text("طلباتي") })
-                NavigationBarItem(selected = tab == 2, onClick = { tab = 2 }, icon = { Icon(Icons.Default.Person, null) }, label = { Text("حسابي") })
-            }
-        }) { pad ->
-            when (tab) {
-                0 -> Home(Modifier.padding(pad))
-                1 -> Info("طلباتي", "ستظهر هنا الرحلات والطلبات السابقة.", Modifier.padding(pad))
-                else -> Info("حسابي", "الملف الشخصي والإعدادات والمساعدة.", Modifier.padding(pad))
-            }
-        }
-    }
-}
-
-@Composable
-private fun Home(modifier: Modifier = Modifier) {
+    var tab by remember { mutableStateOf(MainTab.HOME) }
+    var driverMode by remember { mutableStateOf(false) }
+    var activeRide by remember { mutableStateOf(false) }
     var pickup by remember { mutableStateOf("موقعي الحالي") }
     var destination by remember { mutableStateOf("") }
-    var category by remember { mutableStateOf("اقتصادي") }
-    var requested by remember { mutableStateOf(false) }
-    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Column { Text("مرحباً بك", color = Dark, fontSize = 25.sp, fontWeight = FontWeight.Bold); Text("تنقّل بسهولة داخل الجزائر", color = Color.Gray) }
-                Icon(Icons.Default.NotificationsNone, contentDescription = "الإشعارات", tint = Dark)
+    var rideClass by remember { mutableStateOf("اقتصادي") }
+    var selectedService by remember { mutableStateOf("النقل") }
+
+    MaterialTheme(colorScheme = lightColorScheme(primary = Brand, background = Bg, surface = Color.White)) {
+        Scaffold(
+            containerColor = Bg,
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Column {
+                            Text(if (driverMode) "Mobility DZ — السائق" else "Mobility DZ", fontWeight = FontWeight.Bold, color = Dark)
+                            Text(if (driverMode) "مساحة السائق" else "تنقّل وخدماتك اليومية", fontSize = 11.sp, color = Muted)
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = { tab = MainTab.ACCOUNT }) {
+                            Icon(Icons.Default.NotificationsNone, contentDescription = "الإشعارات", tint = Dark)
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White)
+                )
+            },
+            bottomBar = {
+                NavigationBar(containerColor = Color.White) {
+                    MainTab.values().forEach { item ->
+                        NavigationBarItem(
+                            selected = tab == item,
+                            onClick = { tab = item },
+                            icon = {
+                                Icon(
+                                    when (item) {
+                                        MainTab.HOME -> Icons.Default.Home
+                                        MainTab.ACTIVITY -> Icons.Default.ReceiptLong
+                                        MainTab.SERVICES -> Icons.Default.GridView
+                                        MainTab.ACCOUNT -> Icons.Default.Person
+                                    }, contentDescription = item.title
+                                )
+                            },
+                            label = { Text(item.title) }
+                        )
+                    }
+                }
+            }
+        ) { padding ->
+            when (tab) {
+                MainTab.HOME -> if (driverMode) DriverHome(Modifier.padding(padding)) else RideHome(
+                    Modifier.padding(padding), pickup, { pickup = it }, destination, { destination = it },
+                    rideClass, { rideClass = it }, activeRide, { activeRide = it }
+                )
+                MainTab.ACTIVITY -> ActivityScreen(Modifier.padding(padding), activeRide)
+                MainTab.SERVICES -> ServicesScreen(Modifier.padding(padding), { selectedService = it })
+                MainTab.ACCOUNT -> AccountScreen(Modifier.padding(padding), driverMode, { driverMode = it })
             }
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RideHome(
+    modifier: Modifier,
+    pickup: String,
+    onPickup: (String) -> Unit,
+    destination: String,
+    onDestination: (String) -> Unit,
+    rideClass: String,
+    onRideClass: (String) -> Unit,
+    activeRide: Boolean,
+    onActiveRide: (Boolean) -> Unit
+) {
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
         item {
-            Surface(color = Dark, shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("إلى أين تريد الذهاب؟", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    OutlinedTextField(value = pickup, onValueChange = { pickup = it }, label = { Text("نقطة الانطلاق") }, leadingIcon = { Icon(Icons.Default.MyLocation, null) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = destination, onValueChange = { destination = it; requested = false }, label = { Text("الوجهة") }, leadingIcon = { Icon(Icons.Default.Place, null) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFFE5EFEC))) {
+                Box(Modifier.fillMaxWidth().height(190.dp), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Default.Map, null, tint = Brand, modifier = Modifier.size(42.dp))
+                        Text("خريطة الرحلة", fontWeight = FontWeight.Bold, color = Dark, fontSize = 18.sp)
+                        Text("يلزم ربط مزود الخرائط لعرض GPS والمسارات الحقيقية", color = Muted, fontSize = 12.sp)
+                    }
+                    Surface(color = Color.White.copy(alpha = 0.92f), shape = CircleShape, modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)) {
+                        Icon(Icons.Default.MyLocation, null, tint = Brand, modifier = Modifier.padding(10.dp))
+                    }
                 }
             }
         }
         item {
-            Text("نوع الرحلة", color = Dark, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("اقتصادي", "مريح", "عائلي").forEach { FilterChip(selected = category == it, onClick = { category = it }, label = { Text(it) }) }
-            }
-        }
-        item {
-            Button(onClick = { requested = true }, enabled = destination.isNotBlank(), modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) {
-                Icon(Icons.Default.Search, null); Spacer(Modifier.width(8.dp)); Text("البحث عن سيارة")
-            }
-        }
-        if (requested) item {
-            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFE3F4EE))) {
-                Column(Modifier.padding(14.dp)) {
-                    Text("تم إنشاء طلب تجريبي", color = Brand, fontWeight = FontWeight.Bold)
-                    Text("من: $pickup"); Text("إلى: $destination"); Text("الفئة: $category")
-                    Text("هذه نسخة أولية؛ لا يوجد اتصال فعلي بسائق أو تسعير مباشر.")
+            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Dark)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("إلى أين تريد الذهاب؟", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                    OutlinedTextField(
+                        value = pickup, onValueChange = onPickup, label = { Text("نقطة الانطلاق") },
+                        leadingIcon = { Icon(Icons.Default.MyLocation, null) }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth(), colors = darkFieldColors()
+                    )
+                    OutlinedTextField(
+                        value = destination, onValueChange = onDestination, label = { Text("الوجهة") },
+                        leadingIcon = { Icon(Icons.Default.Place, null) }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth(), colors = darkFieldColors()
+                    )
                 }
             }
         }
         item {
-            Text("خدمات إضافية", color = Dark, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text("اختر فئة السيارة", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Dark)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Service("توصيل", Icons.Default.LocalShipping, Modifier.weight(1f))
-                Service("تسوّق", Icons.Default.ShoppingBag, Modifier.weight(1f))
-                Service("بين المدن", Icons.Default.DirectionsBus, Modifier.weight(1f))
+                listOf("اقتصادي", "مريح", "عائلي").forEach { type ->
+                    FilterChip(selected = rideClass == type, onClick = { onRideClass(type) }, label = { Text(type) })
+                }
             }
         }
-        item { Text("Mobility DZ — نموذج أولي مستقل", color = Color.Gray, fontSize = 12.sp) }
+        item {
+            Button(
+                onClick = { onActiveRide(true) },
+                enabled = destination.isNotBlank() && !activeRide,
+                modifier = Modifier.fillMaxWidth().height(54.dp),
+                shape = RoundedCornerShape(15.dp)
+            ) {
+                Icon(Icons.Default.Search, null)
+                Spacer(Modifier.width(8.dp))
+                Text(if (activeRide) "يوجد طلب تجريبي نشط" else "اعرض خيارات الرحلة")
+            }
+        }
+        if (activeRide) item {
+            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFE6F5EF)), shape = RoundedCornerShape(16.dp)) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("طلب تجريبي محفوظ على الجهاز", color = Brand, fontWeight = FontWeight.Bold)
+                    Text("من: $pickup")
+                    Text("إلى: $destination")
+                    Text("الفئة: $rideClass")
+                    Text("لا يوجد حالياً إرسال إلى سائق أو تتبع مباشر؛ يتطلب ذلك خادماً متصلاً.")
+                    OutlinedButton(onClick = { onActiveRide(false) }) { Text("إلغاء الطلب التجريبي") }
+                }
+            }
+        }
+        item { Text("Mobility DZ — نسخة تطوير، خدمات الخادم والخرائط غير مفعّلة بعد", color = Muted, fontSize = 11.sp) }
     }
 }
 
 @Composable
-private fun Service(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier = Modifier) {
-    Card(modifier = modifier, colors = CardDefaults.cardColors(containerColor = Color.White)) {
-        Column(Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(icon, null, tint = Brand, modifier = Modifier.size(26.dp)); Spacer(Modifier.height(6.dp)); Text(label, color = Dark)
+private fun darkFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = Color.White,
+    unfocusedTextColor = Color.White,
+    focusedLabelColor = Color(0xFFB8DCD2),
+    unfocusedLabelColor = Color.LightGray,
+    focusedBorderColor = Brand,
+    unfocusedBorderColor = Color.Gray,
+    cursorColor = Color.White,
+    focusedLeadingIconColor = Color.White,
+    unfocusedLeadingIconColor = Color.LightGray
+)
+
+@Composable
+private fun DriverHome(modifier: Modifier = Modifier) {
+    var online by remember { mutableStateOf(false) }
+    var offer by remember { mutableStateOf(false) }
+    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        item {
+            Card(shape = RoundedCornerShape(20.dp)) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("حالة استقبال الرحلات", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Dark)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (online) "متصل — وضع تجريبي" else "غير متصل", color = if (online) Brand else Muted, fontWeight = FontWeight.Bold)
+                        Switch(checked = online, onCheckedChange = { online = it })
+                    }
+                    Text("التفعيل هنا محلي فقط. استقبال الطلبات الحقيقي يحتاج حساب سائق وخادم توزيع الرحلات.", color = Muted, fontSize = 12.sp)
+                }
+            }
+        }
+        item {
+            Card(shape = RoundedCornerShape(20.dp)) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("الطلبات الواردة", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    if (offer) {
+                        Text("طلب تجريبي: وسط المدينة ← المطار")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { offer = false }, modifier = Modifier.weight(1f)) { Text("قبول تجريبي") }
+                            OutlinedButton(onClick = { offer = false }, modifier = Modifier.weight(1f)) { Text("رفض") }
+                        }
+                    } else {
+                        Text("لا توجد طلبات حقيقية متصلة.", color = Muted)
+                        Button(onClick = { if (online) offer = true }, enabled = online, modifier = Modifier.fillMaxWidth()) { Text("عرض طلب توضيحي") }
+                    }
+                }
+            }
+        }
+        item { MetricCard("رحلات اليوم", "0", "الأرباح", "0 دج") }
+    }
+}
+
+@Composable
+private fun MetricCard(label1: String, value1: String, label2: String, value2: String) {
+    Card(shape = RoundedCornerShape(18.dp)) {
+        Row(Modifier.fillMaxWidth().padding(18.dp), horizontalArrangement = Arrangement.SpaceAround) {
+            Column { Text(label1, color = Muted); Text(value1, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Dark) }
+            Column { Text(label2, color = Muted); Text(value2, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Dark) }
         }
     }
 }
 
 @Composable
-private fun Info(title: String, body: String, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(title, fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Dark); Text(body, color = Color.Gray)
+private fun ActivityScreen(modifier: Modifier = Modifier, activeRide: Boolean) {
+    Column(modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text("نشاطي", fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Dark)
+        if (activeRide) {
+            Card {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("طلب رحلة تجريبي", fontWeight = FontWeight.Bold, color = Brand)
+                    Text("تم حفظ الطلب محلياً على هذا الجهاز.")
+                }
+            }
+        } else {
+            EmptyState(Icons.Default.ReceiptLong, "لا توجد رحلات أو طلبات بعد", "ستظهر هنا الرحلات والطلبات بعد ربط الحساب والخادم.")
+        }
+    }
+}
+
+@Composable
+private fun ServicesScreen(modifier: Modifier = Modifier, onSelect: (String) -> Unit) {
+    val services = listOf(
+        Triple("النقل داخل المدينة", "حجز سيارة والتنقل اليومي", Icons.Default.LocalTaxi),
+        Triple("بين المدن", "البحث عن رحلات بين الولايات", Icons.Default.DirectionsBus),
+        Triple("توصيل الطرود", "إرسال واستلام الطرود", Icons.Default.LocalShipping),
+        Triple("المتاجر", "تصفح المنتجات والطلب", Icons.Default.ShoppingBag),
+        Triple("المحفظة", "الرصيد والمعاملات", Icons.Default.AccountBalanceWallet),
+        Triple("الدعم", "المساعدة ومتابعة الشكاوى", Icons.Default.SupportAgent)
+    )
+    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item { Text("الخدمات", fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Dark) }
+        items(services.size) { index ->
+            val item = services[index]
+            Card(onClick = { onSelect(item.first) }, shape = RoundedCornerShape(18.dp)) {
+                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Surface(color = Color(0xFFE4F3EE), shape = RoundedCornerShape(14.dp)) {
+                        Icon(item.third, null, tint = Brand, modifier = Modifier.padding(12.dp).size(27.dp))
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(item.first, fontWeight = FontWeight.Bold, color = Dark)
+                        Text(item.second, color = Muted, fontSize = 12.sp)
+                    }
+                    Icon(Icons.Default.ChevronRight, null, tint = Muted)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AccountScreen(modifier: Modifier = Modifier, driverMode: Boolean, onDriverMode: (Boolean) -> Unit) {
+    Column(modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text("الحساب", fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Dark)
+        Card(shape = RoundedCornerShape(18.dp)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("حساب تجريبي", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                Text("لم يتم تفعيل التسجيل برقم الهاتف أو التحقق عبر SMS بعد.", color = Muted, fontSize = 12.sp)
+            }
+        }
+        Card(shape = RoundedCornerShape(18.dp)) {
+            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("وضع السائق", fontWeight = FontWeight.Bold)
+                    Text("التبديل محلي فقط حتى إعداد حساب السائق", color = Muted, fontSize = 11.sp)
+                }
+                Switch(checked = driverMode, onCheckedChange = onDriverMode)
+            }
+        }
+        listOf("العناوين المحفوظة", "وسائل الدفع", "الإشعارات", "المساعدة", "الشروط والخصوصية").forEach { label ->
+            Card(shape = RoundedCornerShape(14.dp)) {
+                Row(Modifier.fillMaxWidth().padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(label, modifier = Modifier.weight(1f), color = Dark)
+                    Icon(Icons.Default.ChevronRight, null, tint = Muted)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyState(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String) {
+    Column(Modifier.fillMaxWidth().padding(top = 60.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Icon(icon, null, tint = Brand, modifier = Modifier.size(48.dp))
+        Text(title, fontWeight = FontWeight.Bold, color = Dark)
+        Text(subtitle, color = Muted, fontSize = 12.sp)
     }
 }
