@@ -20,7 +20,7 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
-    buildFeatures { compose = true }
+    buildFeatures {\n        compose = true\n        buildConfig = true\n    }\n    defaultConfig {\n        buildConfigField("String", "API_BASE_URL", "\\"${project.findProperty("MOBILITY_API_BASE_URL") ?: ""}\\"")\n    }
 }
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.10.00"))
@@ -29,5 +29,5 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
-    debugImplementation("androidx.compose.ui:ui-tooling")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")\n    implementation("androidx.security:security-crypto:1.1.0-alpha06")\n    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")\n    debugImplementation("androidx.compose.ui:ui-tooling")
 }
