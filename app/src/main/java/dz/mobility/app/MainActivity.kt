@@ -33,7 +33,7 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class MainTab(val title: String) {
-    HOME("الرئيسية"), ACTIVITY("نشاطي"), SERVICES("الخدمات"), ACCOUNT("حسابي")
+    HOME("الرئيسية"), ACTIVITY("نشاطي"), SERVICES("الخدمات"), ACCOUNT("حسابي"), SETTINGS("الإعدادات")
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -79,6 +79,7 @@ private fun MobilityApp() {
                                         MainTab.ACTIVITY -> Icons.Default.ReceiptLong
                                         MainTab.SERVICES -> Icons.Default.GridView
                                         MainTab.ACCOUNT -> Icons.Default.Person
+                                        MainTab.SETTINGS -> Icons.Default.Settings
                                     }, contentDescription = item.title
                                 )
                             },
@@ -95,7 +96,8 @@ private fun MobilityApp() {
                 )
                 MainTab.ACTIVITY -> ActivityScreen(Modifier.padding(padding), activeRide)
                 MainTab.SERVICES -> ServicesScreen(Modifier.padding(padding), { selectedService = it })
-                MainTab.ACCOUNT -> AccountScreen(Modifier.padding(padding), driverMode, { driverMode = it })
+                MainTab.ACCOUNT -> AccountScreen(Modifier.padding(padding), driverMode, { driverMode = it }, { tab = MainTab.SETTINGS })
+                MainTab.SETTINGS -> SettingsScreen(Modifier.padding(padding))
             }
         }
     }
@@ -296,7 +298,7 @@ private fun ServicesScreen(modifier: Modifier = Modifier, onSelect: (String) -> 
 }
 
 @Composable
-private fun AccountScreen(modifier: Modifier = Modifier, driverMode: Boolean, onDriverMode: (Boolean) -> Unit) {
+private fun AccountScreen(modifier: Modifier = Modifier, driverMode: Boolean, onDriverMode: (Boolean) -> Unit, onOpenSettings: () -> Unit) {
     Column(modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("الحساب", fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Dark)
         Card(shape = RoundedCornerShape(18.dp)) {
@@ -314,6 +316,14 @@ private fun AccountScreen(modifier: Modifier = Modifier, driverMode: Boolean, on
                 Switch(checked = driverMode, onCheckedChange = onDriverMode)
             }
         }
+        Card(onClick = onOpenSettings, shape = RoundedCornerShape(14.dp)) {
+            Row(Modifier.fillMaxWidth().padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Settings, null, tint = Brand)
+                Spacer(Modifier.width(10.dp))
+                Text("الإعدادات", modifier = Modifier.weight(1f), color = Dark, fontWeight = FontWeight.Bold)
+                Icon(Icons.Default.ChevronRight, null, tint = Muted)
+            }
+        }
         listOf("العناوين المحفوظة", "وسائل الدفع", "الإشعارات", "المساعدة", "الشروط والخصوصية").forEach { label ->
             Card(shape = RoundedCornerShape(14.dp)) {
                 Row(Modifier.fillMaxWidth().padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -322,6 +332,70 @@ private fun AccountScreen(modifier: Modifier = Modifier, driverMode: Boolean, on
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SettingsScreen(modifier: Modifier = Modifier) {
+    var notifications by remember { mutableStateOf(true) }
+    var rideUpdates by remember { mutableStateOf(true) }
+    var smsUpdates by remember { mutableStateOf(false) }
+    var language by remember { mutableStateOf("العربية") }
+    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            Text("الإعدادات", fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Dark)
+            Text("تحكم في تفضيلات تطبيق Mobility DZ", color = Muted, fontSize = 12.sp)
+        }
+        item {
+            Card(shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("الإشعارات", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Dark)
+                    SettingSwitchRow("الإشعارات العامة", notifications) { notifications = it }
+                    SettingSwitchRow("تحديثات الرحلات", rideUpdates) { rideUpdates = it }
+                    SettingSwitchRow("تنبيهات الرسائل النصية", smsUpdates) { smsUpdates = it }
+                    Text("التفضيلات محلية حالياً؛ لم يتم ربط خدمة الإشعارات بالخادم بعد.", color = Muted, fontSize = 11.sp)
+                }
+            }
+        }
+        item {
+            Card(shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text("التحقق عبر SMS", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Dark)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Sms, null, tint = Brand)
+                        Spacer(Modifier.width(8.dp))
+                        Text("المزود المختار: Twilio Verify", fontWeight = FontWeight.SemiBold, color = Dark)
+                    }
+                    Text("حالة الربط: غير مفعّل بعد", color = Color(0xFFB7791F), fontWeight = FontWeight.Bold)
+                    Text("مفاتيح Twilio تُضبط في الخادم الآمن فقط، ولا توضع داخل APK.", color = Muted, fontSize = 12.sp)
+                    Text("رمز الدولة الافتراضي للجزائر: +213", color = Dark, fontSize = 13.sp)
+                    Text("إرسال رمز حقيقي غير متاح حتى ربط حساب Twilio بالخادم واختبار الشبكات الجزائرية.", color = Muted, fontSize = 11.sp)
+                }
+            }
+        }
+        item {
+            Card(shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("لغة التطبيق", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Dark)
+                    listOf("العربية", "Français", "English").forEach { option ->
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = language == option, onClick = { language = option })
+                            Text(option, color = Dark)
+                        }
+                    }
+                    Text("اختيار اللغة يغيّر التفضيل في هذه الشاشة فقط حالياً؛ الترجمة الكاملة ستُربط لاحقاً.", color = Muted, fontSize = 11.sp)
+                }
+            }
+        }
+        item { Text("Mobility DZ • إعدادات أولية — بعض الوظائف تنتظر ربط الخادم", color = Muted, fontSize = 11.sp) }
+    }
+}
+
+@Composable
+private fun SettingSwitchRow(label: String, checked: Boolean, onChecked: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, modifier = Modifier.weight(1f), color = Dark)
+        Switch(checked = checked, onCheckedChange = onChecked)
     }
 }
 
