@@ -30,7 +30,7 @@ Copy `.env.example` to `.env` locally, or set values as hosting secrets. Keep `J
 ## Production limitations
 - Verify sender registration, country permissions, pricing, and delivery on Mobilis, Djezzy, and Ooredoo before launch.
 - Add distributed per-phone throttling, abuse detection, monitoring, HTTPS deployment, backups, key rotation, privacy policy, and security review.
-- Android supports customer OTP, authenticated ride creation, driver applications, and an authenticated driver ride inbox/lifecycle. Live GPS, driver document upload, automatic matching, and push notifications are not implemented yet.
+- Android supports customer OTP, authenticated ride creation, driver applications, and an authenticated driver ride inbox/lifecycle. Approved drivers can share GPS while the driver screen is open and the customer/driver API can retrieve the latest assigned location. A customer-facing live map, background location service, driver document upload, automatic dispatch/matching, and push notifications are not implemented yet.
 - Driver application approval requires a separately provisioned administrator account; no default admin account is created.
 - CI type-checks the backend; it does not send real SMS.
 
