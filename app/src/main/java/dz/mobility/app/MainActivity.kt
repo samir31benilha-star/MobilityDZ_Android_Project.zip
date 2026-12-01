@@ -1,6 +1,15 @@
 package dz.mobility.app
 
 import android.os.Bundle
+import android.Manifest
+import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.Looper
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import android.content.Context
 import java.io.IOException
 import org.json.JSONObject
@@ -383,7 +392,51 @@ private fun DriverHome(modifier: Modifier = Modifier, accessToken: String) {
     var assigned by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("جارٍ تحميل الرحلات...") }
+    var tracking by remember { mutableStateOf(false) }
+    var gpsLabel by remember { mutableStateOf("تتبع الموقع متوقف") }
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
+        if (grants[Manifest.permission.ACCESS_FINE_LOCATION] == true || grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true) {
+            tracking = true
+            gpsLabel = "تم منح إذن الموقع، جارٍ بدء التتبع"
+        } else {
+            gpsLabel = "لم يتم منح إذن الموقع"
+        }
+    }
+    DisposableEffect(tracking, accessToken) {
+        if (tracking) {
+            val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+            val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            val provider = if (fine) LocationManager.GPS_PROVIDER else LocationManager.NETWORK_PROVIDER
+            val listener = LocationListener { location: Location ->
+                gpsLabel = "آخر موقع: %.5f, %.5f".format(location.latitude, location.longitude)
+                scope.launch {
+                    try {
+                        apiPostAuth("/v1/driver/location", accessToken, JSONObject()
+                            .put("latitude", location.latitude)
+                            .put("longitude", location.longitude)
+                            .put("accuracyMeters", location.accuracy.toDouble())
+                            .put("bearingDegrees", location.bearing.toDouble())
+                            .put("speedMetersPerSecond", location.speed.toDouble()))
+                    } catch (e: Exception) { message = "تعذر إرسال GPS: ${e.message}" }
+                }
+            }
+            try {
+                manager.requestLocationUpdates(provider, 10000L, 15f, listener, Looper.getMainLooper())
+                gpsLabel = "تتبع GPS نشط — تحديث كل 10 ثوانٍ تقريباً"
+            } catch (_: SecurityException) {
+                tracking = false
+                gpsLabel = "إذن الموقع غير متاح"
+            } catch (e: Exception) {
+                tracking = false
+                gpsLabel = "تعذر بدء GPS: ${e.message}"
+            }
+            onDispose { manager.removeUpdates(listener) }
+        } else {
+            onDispose { }
+        }
+    }
     suspend fun refresh() {
         loading = true
         try {
@@ -401,6 +454,18 @@ private fun DriverHome(modifier: Modifier = Modifier, accessToken: String) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("لوحة السائق", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Dark)
                     Text("الحساب معتمد من الخادم. الرحلات المعروضة حقيقية من قاعدة البيانات.", color = Muted, fontSize = 12.sp)
+                    Text(gpsLabel, color = if (tracking) Brand else Muted, fontSize = 11.sp)
+                    OutlinedButton(onClick = {
+                        if (tracking) {
+                            tracking = false
+                            gpsLabel = "تتبع الموقع متوقف"
+                        } else {
+                            val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                            val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                            if (fine || coarse) tracking = true
+                            else permissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) { Text(if (tracking) "إيقاف مشاركة الموقع" else "بدء مشاركة موقع السائق") }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(message, modifier = Modifier.weight(1f), color = Muted, fontSize = 12.sp)
                         IconButton(onClick = { scope.launch { refresh() } }, enabled = !loading) {
