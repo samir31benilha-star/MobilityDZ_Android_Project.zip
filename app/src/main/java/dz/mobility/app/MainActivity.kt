@@ -22,6 +22,7 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -574,12 +575,16 @@ private fun ActivityScreen(modifier: Modifier = Modifier, activeRide: Boolean, a
     var loading by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     LaunchedEffect(accessToken) {
         if (!accessToken.isNullOrBlank()) {
-            loading = true
-            try { rides = apiGetAuth("/v1/rides/me", accessToken).optJSONArray("rides").toRideList() }
-            catch (e: Exception) { message = "تعذر تحميل سجل الرحلات: ${e.message}" }
-            finally { loading = false }
+            while (true) {
+                loading = true
+                try { rides = apiGetAuth("/v1/rides/me", accessToken).optJSONArray("rides").toRideList(); message = null }
+                catch (e: Exception) { message = "تعذر تحميل سجل الرحلات: ${e.message}" }
+                finally { loading = false }
+                delay(15000)
+            }
         }
     }
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -609,9 +614,32 @@ private fun ActivityScreen(modifier: Modifier = Modifier, activeRide: Boolean, a
             if (rides.isEmpty() && !loading) item { EmptyState(Icons.Default.ReceiptLong, "لا توجد رحلات بعد", "ستظهر طلباتك ورحلاتك هنا.") }
             items(rides, key = { it.optString("id") }) { ride ->
                 val status = ride.optString("status")
+                var driverLocation by remember(ride.optString("id")) { mutableStateOf<JSONObject?>(null) }
+                LaunchedEffect(accessToken, ride.optString("id"), status) {
+                    if (!accessToken.isNullOrBlank() && status in listOf("accepted", "driver_arrived", "in_progress")) {
+                        while (true) {
+                            try {
+                                driverLocation = apiGetAuth("/v1/rides/${ride.optString("id")}/location", accessToken).optJSONObject("location")
+                            } catch (_: Exception) { }
+                            delay(10000)
+                        }
+                    } else driverLocation = null
+                }
                 Card(shape = RoundedCornerShape(16.dp)) {
                     Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("الحالة: $status", color = Brand, fontWeight = FontWeight.Bold)
+                        if (driverLocation != null) {
+                            val lat = driverLocation!!.optDouble("latitude")
+                            val lng = driverLocation!!.optDouble("longitude")
+                            Text("موقع السائق: %.5f, %.5f".format(lat, lng), color = Muted, fontSize = 12.sp)
+                            TextButton(onClick = { uriHandler.openUri("https://www.google.com/maps?q=$lat,$lng") }) {
+                                Icon(Icons.Default.Map, null)
+                                Spacer(Modifier.width(5.dp))
+                                Text("فتح موقع السائق على الخريطة")
+                            }
+                        } else if (status in listOf("accepted", "driver_arrived", "in_progress")) {
+                            Text("بانتظار تحديث موقع السائق...", color = Muted, fontSize = 11.sp)
+                        }
                         Text("من: ${ride.optString("pickup_label")}")
                         Text("إلى: ${ride.optString("destination_label")}")
                         Text("الفئة: ${ride.optString("ride_class")}")
