@@ -1,23 +1,33 @@
-# Mobility DZ — Android app and API starter
+# Mobility DZ — تطبيق Android وخادم API
 
-Independent Arabic RTL mobility-services project. It is not copied Yassir source code and does not use Yassir branding, private APIs, or credentials.
+مشروع مستقل لخدمات التنقل في الجزائر بواجهة عربية RTL. ليس نسخة من شيفرة Yassir ولا يستخدم علامتها أو واجهاتها الخاصة أو بيانات اعتمادها.
 
-## Android app
-- Kotlin + Jetpack Compose prototype.
-- Passenger home, local demo ride request, driver demo mode, activity, services, and account screens.
-- GitHub Actions builds a debug APK.
+## مكونات المشروع
+- Android: Kotlin وJetpack Compose.
+- Backend: Node.js 22 وFastify وTypeScript.
+- Database: PostgreSQL.
+- Authentication: Twilio Verify SMS بعد إعداد الحساب، ورموز JWT بتوقيع RS256.
+- Deployment: ملف `render.yaml` لنشر API وقاعدة البيانات على Render.
+- CI: GitHub Actions لبناء APK وفحص TypeScript وتشغيل اختبارات API التكاملية.
 
-## Backend — Phase 5 starter
-- Node.js 22 + Fastify + TypeScript.
-- PostgreSQL schema for profiles and ride requests.
-- RS256 JWT verification for protected `/v1/*` routes.
-- Health, profile, create ride, and customer ride-history endpoints.
-- Backend type-check is part of GitHub Actions.
+## الميزات المنفذة في الإصدار 0.3.0
+- بدء OTP والتحقق منه عبر Twilio بعد إعداد الخادم.
+- إنشاء طلب رحلة من حساب العميل وحفظه في PostgreSQL، وعرض السجل وإلغاء الطلب قبل قبوله.
+- طلب انضمام السائق ومراجعته من الإدارة.
+- عرض الرحلات المتاحة للسائق المعتمد وقبولها وتحديث حالتها.
+- إرسال موقع السائق أثناء فتح شاشة السائق، واسترجاع آخر موقع للرحلة وعرضه للعميل.
+- طلبات بين المدن والطرود والمتاجر والدعم وإظهارها في قائمة الإدارة.
+- ضبط عنوان API من شاشة الدخول أو الإعدادات دون إعادة بناء APK عند تغييره.
 
-See [`backend/README.md`](backend/README.md) for setup and required environment variables.
+## البناء والاختبارات
+يُبنى APK من GitHub Actions. راجع تبويب Actions لتنزيل أحدث APK من تشغيل ناجح. الاختبارات الآلية تغطي فحوص API الأساسية مع PostgreSQL، لكنها لا تختبر إرسال SMS فعلياً أو أجهزة وشبكات الهاتف.
 
-## Not yet production-ready
-The Android app is not connected to the API. OTP/SMS provider, identity-provider setup, driver dispatch, live GPS/maps, routing and fares, payment gateway, notifications, delivery/intercity/shops operations, admin portal, deployment, and security review remain to be implemented. No production credentials or live services are configured.
+## الأدلة
+- [دليل API](backend/README.md)
+- [دليل النشر بالعربية](backend/DEPLOYMENT_AR.md)
+- [دليل استخدام التطبيق](USER_GUIDE_AR.md)
 
-## Build Android APK
-Open the repository Actions tab and download the `mobility-dz-debug-apk` artifact from a successful run.
+## الحالة والحدود
+المشروع في مرحلة MVP / ما قبل الإنتاج، وليس جاهزاً للإطلاق التجاري. يجب نشر Render فعلياً وإعداد Twilio ومفاتيح JWT واختبار SMS على شبكات الجزائر. كما أن الخريطة التفاعلية والمسارات والتعرفة، والتوزيع الآلي للسائقين، والإشعارات الفورية، والدردشة، والتتبع الخلفي، والتحقق من وثائق السائق، والدفع والمحفظة، والتنفيذ التشغيلي للمتاجر والطرود وبين المدن، واختبارات الأمن والخصوصية والقانون، وتوقيع نسخة Release ما زالت مطلوبة.
+
+لا تضع أسرار Twilio أو المفتاح الخاص JWT أو كلمات المرور في APK أو ملفات GitHub.
