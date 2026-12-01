@@ -101,7 +101,7 @@ app.post("/v1/auth/otp/verify", { config: { rateLimit: { max: 5, timeWindow: "10
   if (!parsed.success) return reply.code(400).send({ error: "invalid_request" });
   const phone = normalizeAlgerianPhone(parsed.data.phone);
   if (!phone) return reply.code(400).send({ error: "unsupported_algerian_mobile_number" });
-  if (!twilioClient || !env.TWILIO_VERIFY_SERVICE_SID) return reply.code(503).send({ error: "sms_provider_not_configured" });
+  if (!twilioReady) return reply.code(503).send({ error: "sms_provider_not_configured" });
   if (!privateKey) return reply.code(503).send({ error: "jwt_signing_key_not_configured" });
   try {
     const check = await twilioVerifyRequest("VerificationCheck", { To: phone, Code: parsed.data.code });
