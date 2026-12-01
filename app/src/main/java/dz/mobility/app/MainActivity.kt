@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.content.Context
 import java.io.IOException
 import org.json.JSONObject
+import org.json.JSONArray
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -58,7 +59,33 @@ private fun securePrefs(context: Context) = EncryptedSharedPreferences.create(
 )
 private fun readAccessToken(context: Context): String? = try { securePrefs(context).getString("access_token", null) } catch (_: Exception) { null }
 private fun writeAccessToken(context: Context, token: String) { securePrefs(context).edit().putString("access_token", token).apply() }
+private fun clearAccessToken(context: Context) { securePrefs(context).edit().remove("access_token").apply() }
 
+
+
+private suspend fun apiGetAuth(path: String, token: String): JSONObject = withContext(Dispatchers.IO) {
+    val base = BuildConfig.API_BASE_URL.trim().trimEnd('/')
+    if (base.isBlank()) throw IOException("عنوان الخادم غير مضبوط.")
+    val request = Request.Builder().url("$base$path").header("Authorization", "Bearer $token").get().build()
+    apiHttp.newCall(request).execute().use { response ->
+        val raw = response.body?.string().orEmpty()
+        val result = try { JSONObject(raw) } catch (_: Exception) { JSONObject() }
+        if (!response.isSuccessful) throw IOException(result.optString("error", "HTTP ${response.code}"))
+        result
+    }
+}
+private suspend fun apiPostAuth(path: String, token: String, payload: JSONObject = JSONObject()): JSONObject = withContext(Dispatchers.IO) {
+    val base = BuildConfig.API_BASE_URL.trim().trimEnd('/')
+    if (base.isBlank()) throw IOException("عنوان الخادم غير مضبوط.")
+    val body = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+    val request = Request.Builder().url("$base$path").header("Authorization", "Bearer $token").post(body).build()
+    apiHttp.newCall(request).execute().use { response ->
+        val raw = response.body?.string().orEmpty()
+        val result = try { JSONObject(raw) } catch (_: Exception) { JSONObject() }
+        if (!response.isSuccessful) throw IOException(result.optString("error", "HTTP ${response.code}"))
+        result
+    }
+}
 
 private suspend fun createRideRequest(token: String, pickup: String, destination: String, rideClass: String): JSONObject = withContext(Dispatchers.IO) {
     val base = BuildConfig.API_BASE_URL.trim().trimEnd('/')
@@ -142,6 +169,13 @@ private fun MobilityApp() {
     val context = LocalContext.current
     var accessToken by remember { mutableStateOf(readAccessToken(context)) }
     var demoMode by remember { mutableStateOf(false) }
+    var userRole by remember { mutableStateOf("customer") }
+    LaunchedEffect(accessToken) {
+        if (accessToken != null) {
+            try { userRole = apiGetAuth("/v1/me", accessToken).optJSONObject("profile")?.optString("role", "customer") ?: "customer" }
+            catch (_: Exception) { userRole = "customer" }
+        } else userRole = "customer"
+    }
     if (accessToken == null && !demoMode) {
         MaterialTheme(colorScheme = lightColorScheme(primary = Brand, background = Bg, surface = Color.White)) {
             AuthScreen(onAuthenticated = { token -> writeAccessToken(context, token); accessToken = token }, onDemo = { demoMode = true })
@@ -149,7 +183,7 @@ private fun MobilityApp() {
         return
     }
     var tab by remember { mutableStateOf(MainTab.HOME) }
-    var driverMode by remember { mutableStateOf(false) }
+    val driverMode = userRole == "driver"
     var activeRide by remember { mutableStateOf(false) }
     var pickup by remember { mutableStateOf("موقعي الحالي") }
     var destination by remember { mutableStateOf("") }
@@ -199,13 +233,13 @@ private fun MobilityApp() {
             }
         ) { padding ->
             when (tab) {
-                MainTab.HOME -> if (driverMode) DriverHome(Modifier.padding(padding)) else RideHome(
+                MainTab.HOME -> if (driverMode) DriverHome(Modifier.padding(padding), accessToken.orEmpty()) else RideHome(
                     Modifier.padding(padding), pickup, { pickup = it }, destination, { destination = it },
                     rideClass, { rideClass = it }, activeRide, { activeRide = it }, accessToken
                 )
                 MainTab.ACTIVITY -> ActivityScreen(Modifier.padding(padding), activeRide)
                 MainTab.SERVICES -> ServicesScreen(Modifier.padding(padding), { selectedService = it })
-                MainTab.ACCOUNT -> AccountScreen(Modifier.padding(padding), driverMode, { driverMode = it }, { tab = MainTab.SETTINGS })
+                MainTab.ACCOUNT -> AccountScreen(Modifier.padding(padding), accessToken, userRole, { tab = MainTab.SETTINGS }, { clearAccessToken(context); accessToken = null; demoMode = false })
                 MainTab.SETTINGS -> SettingsScreen(Modifier.padding(padding))
             }
         }
@@ -341,42 +375,98 @@ private fun darkFieldColors() = OutlinedTextFieldDefaults.colors(
     unfocusedLeadingIconColor = Color.LightGray
 )
 
+
 @Composable
-private fun DriverHome(modifier: Modifier = Modifier) {
-    var online by remember { mutableStateOf(false) }
-    var offer by remember { mutableStateOf(false) }
+private fun DriverHome(modifier: Modifier = Modifier, accessToken: String) {
+    var available by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var assigned by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var loading by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("جارٍ تحميل الرحلات...") }
+    val scope = rememberCoroutineScope()
+    suspend fun refresh() {
+        loading = true
+        try {
+            available = apiGetAuth("/v1/driver/rides/available", accessToken).optJSONArray("rides").toRideList()
+            assigned = apiGetAuth("/v1/rides/me", accessToken).optJSONArray("rides").toRideList()
+                .filter { it.optString("status") in listOf("accepted", "driver_arrived", "in_progress") }
+            message = if (available.isEmpty() && assigned.isEmpty()) "لا توجد رحلات متاحة حالياً." else "تم تحديث الرحلات."
+        } catch (e: Exception) { message = "تعذر تحميل الرحلات: ${e.message ?: "خطأ اتصال"}" }
+        finally { loading = false }
+    }
+    LaunchedEffect(accessToken) { refresh() }
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
             Card(shape = RoundedCornerShape(20.dp)) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("حالة استقبال الرحلات", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Dark)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                        Text(if (online) "متصل — وضع تجريبي" else "غير متصل", color = if (online) Brand else Muted, fontWeight = FontWeight.Bold)
-                        Switch(checked = online, onCheckedChange = { online = it })
-                    }
-                    Text("التفعيل هنا محلي فقط. استقبال الطلبات الحقيقي يحتاج حساب سائق وخادم توزيع الرحلات.", color = Muted, fontSize = 12.sp)
-                }
-            }
-        }
-        item {
-            Card(shape = RoundedCornerShape(20.dp)) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("الطلبات الواردة", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                    if (offer) {
-                        Text("طلب تجريبي: وسط المدينة ← المطار")
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { offer = false }, modifier = Modifier.weight(1f)) { Text("قبول تجريبي") }
-                            OutlinedButton(onClick = { offer = false }, modifier = Modifier.weight(1f)) { Text("رفض") }
+                    Text("لوحة السائق", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Dark)
+                    Text("الحساب معتمد من الخادم. الرحلات المعروضة حقيقية من قاعدة البيانات.", color = Muted, fontSize = 12.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(message, modifier = Modifier.weight(1f), color = Muted, fontSize = 12.sp)
+                        IconButton(onClick = { scope.launch { refresh() } }, enabled = !loading) {
+                            if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Icon(Icons.Default.Refresh, "تحديث")
                         }
-                    } else {
-                        Text("لا توجد طلبات حقيقية متصلة.", color = Muted)
-                        Button(onClick = { if (online) offer = true }, enabled = online, modifier = Modifier.fillMaxWidth()) { Text("عرض طلب توضيحي") }
                     }
                 }
             }
         }
-        item { MetricCard("رحلات اليوم", "0", "الأرباح", "0 دج") }
+        item { Text("طلبات جديدة", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Dark) }
+        if (available.isEmpty()) item { Text("لا توجد طلبات متاحة.", color = Muted) }
+        items(available, key = { it.optString("id") }) { ride ->
+            Card(shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("طلب جديد • ${ride.optString("ride_class")}", fontWeight = FontWeight.Bold, color = Brand)
+                    Text("من: ${ride.optString("pickup_label")}")
+                    Text("إلى: ${ride.optString("destination_label")}")
+                    Button(onClick = {
+                        scope.launch {
+                            try {
+                                apiPostAuth("/v1/driver/rides/${ride.optString("id")}/accept", accessToken)
+                                message = "قبلت الرحلة بنجاح."
+                                refresh()
+                            } catch (e: Exception) { message = "تعذر قبول الرحلة: ${e.message}" }
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("قبول الرحلة") }
+                }
+            }
+        }
+        item { Text("رحلاتي النشطة", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Dark) }
+        if (assigned.isEmpty()) item { Text("لا توجد رحلات مسندة إليك.", color = Muted) }
+        items(assigned, key = { "assigned-${it.optString("id")}" }) { ride ->
+            val status = ride.optString("status")
+            val next = when (status) {
+                "accepted" -> "driver_arrived"
+                "driver_arrived" -> "in_progress"
+                "in_progress" -> "completed"
+                else -> ""
+            }
+            val label = when (next) {
+                "driver_arrived" -> "وصلت إلى الراكب"
+                "in_progress" -> "بدء الرحلة"
+                "completed" -> "إنهاء الرحلة"
+                else -> status
+            }
+            Card(shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("حالة الرحلة: $status", fontWeight = FontWeight.Bold, color = Brand)
+                    Text("من: ${ride.optString("pickup_label")}")
+                    Text("إلى: ${ride.optString("destination_label")}")
+                    Button(onClick = {
+                        scope.launch {
+                            try {
+                                apiPostAuth("/v1/driver/rides/${ride.optString("id")}/status", accessToken, JSONObject().put("status", next))
+                                message = "تم تحديث حالة الرحلة."
+                                refresh()
+                            } catch (e: Exception) { message = "تعذر تحديث الحالة: ${e.message}" }
+                        }
+                    }, enabled = next.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text(label) }
+                }
+            }
+        }
     }
+}
+private fun JSONArray?.toRideList(): List<JSONObject> {
+    if (this == null) return emptyList()
+    return (0 until length()).mapNotNull { optJSONObject(it) }
 }
 
 @Composable
@@ -437,40 +527,76 @@ private fun ServicesScreen(modifier: Modifier = Modifier, onSelect: (String) -> 
     }
 }
 
+
 @Composable
-private fun AccountScreen(modifier: Modifier = Modifier, driverMode: Boolean, onDriverMode: (Boolean) -> Unit, onOpenSettings: () -> Unit) {
-    Column(modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("الحساب", fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Dark)
-        Card(shape = RoundedCornerShape(18.dp)) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("حساب تجريبي", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                Text("لم يتم تفعيل التسجيل برقم الهاتف أو التحقق عبر SMS بعد.", color = Muted, fontSize = 12.sp)
-            }
-        }
-        Card(shape = RoundedCornerShape(18.dp)) {
-            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("وضع السائق", fontWeight = FontWeight.Bold)
-                    Text("التبديل محلي فقط حتى إعداد حساب السائق", color = Muted, fontSize = 11.sp)
+private fun AccountScreen(
+    modifier: Modifier = Modifier,
+    accessToken: String?,
+    userRole: String,
+    onOpenSettings: () -> Unit,
+    onSignOut: () -> Unit
+) {
+    var fullName by remember { mutableStateOf("") }
+    var make by remember { mutableStateOf("") }
+    var model by remember { mutableStateOf("") }
+    var year by remember { mutableStateOf("2020") }
+    var color by remember { mutableStateOf("") }
+    var plate by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        item {
+            Text("الحساب", fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Dark)
+            Card(shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(if (userRole == "driver") "حساب سائق معتمد" else "حساب راكب", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    Text(if (userRole == "driver") "يمكنك استقبال الرحلات من الصفحة الرئيسية." else "يمكنك طلب الانضمام إلى شبكة السائقين.", color = Muted, fontSize = 12.sp)
                 }
-                Switch(checked = driverMode, onCheckedChange = onDriverMode)
             }
         }
-        Card(onClick = onOpenSettings, shape = RoundedCornerShape(14.dp)) {
-            Row(Modifier.fillMaxWidth().padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Settings, null, tint = Brand)
-                Spacer(Modifier.width(10.dp))
-                Text("الإعدادات", modifier = Modifier.weight(1f), color = Dark, fontWeight = FontWeight.Bold)
-                Icon(Icons.Default.ChevronRight, null, tint = Muted)
+        if (userRole == "customer" && !accessToken.isNullOrBlank()) item {
+            Card(shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text("طلب الانضمام كسائق", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Dark)
+                    Text("أدخل معلوماتك ومعلومات السيارة. الموافقة النهائية تتطلب مراجعة الإدارة والتحقق من الوثائق خارج هذا النموذج.", color = Muted, fontSize = 11.sp)
+                    OutlinedTextField(fullName, { fullName = it }, label = { Text("الاسم الكامل") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(make, { make = it }, label = { Text("ماركة السيارة") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(model, { model = it }, label = { Text("طراز السيارة") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(year, { year = it.filter(Char::isDigit).take(4) }, label = { Text("سنة الصنع") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(color, { color = it }, label = { Text("لون السيارة") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(plate, { plate = it }, label = { Text("رقم التسجيل") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    Button(onClick = {
+                        scope.launch {
+                            busy = true
+                            try {
+                                val payload = JSONObject()
+                                    .put("fullName", fullName).put("vehicleMake", make).put("vehicleModel", model)
+                                    .put("vehicleYear", year.toInt()).put("vehicleColor", color).put("plateNumber", plate)
+                                val result = apiPostAuth("/v1/driver/applications", accessToken, payload)
+                                message = "تم إرسال الطلب. الحالة: ${result.optJSONObject("application")?.optString("status") ?: "pending"}"
+                            } catch (e: Exception) { message = "تعذر إرسال الطلب: ${e.message ?: "تحقق من البيانات"}" }
+                            finally { busy = false }
+                        }
+                    }, enabled = !busy && fullName.length >= 3 && make.length >= 2 && model.isNotBlank() && year.length == 4 && color.isNotBlank() && plate.length >= 3, modifier = Modifier.fillMaxWidth()) {
+                        if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("إرسال طلب السائق")
+                    }
+                    message?.let { Text(it, color = if (it.startsWith("تعذر")) Color(0xFFB42318) else Brand, fontSize = 12.sp) }
+                }
             }
         }
-        listOf("العناوين المحفوظة", "وسائل الدفع", "الإشعارات", "المساعدة", "الشروط والخصوصية").forEach { label ->
-            Card(shape = RoundedCornerShape(14.dp)) {
+        item {
+            Card(onClick = onOpenSettings, shape = RoundedCornerShape(14.dp)) {
                 Row(Modifier.fillMaxWidth().padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(label, modifier = Modifier.weight(1f), color = Dark)
+                    Icon(Icons.Default.Settings, null, tint = Brand)
+                    Spacer(Modifier.width(10.dp))
+                    Text("الإعدادات", modifier = Modifier.weight(1f), color = Dark, fontWeight = FontWeight.Bold)
                     Icon(Icons.Default.ChevronRight, null, tint = Muted)
                 }
             }
+        }
+        item {
+            OutlinedButton(onClick = onSignOut, modifier = Modifier.fillMaxWidth()) { Text("تسجيل الخروج") }
         }
     }
 }
