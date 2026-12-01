@@ -4,6 +4,7 @@ import helmet from "@fastify/helmet";
 import rateLimit from "@fastify/rate-limit";
 import twilio from "twilio";
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { SignJWT, jwtVerify, importSPKI, importPKCS8 } from "jose";
 import { Pool } from "pg";
 import { z } from "zod";
@@ -134,5 +135,10 @@ app.setErrorHandler((error, request, reply) => {
   return reply.code(500).send({ error: "internal_server_error" });
 });
 app.addHook("onClose", async () => { await db.end(); });
-try { await app.listen({ host: env.HOST, port: env.PORT }); }
+try {
+  const schema = await readFile(new URL("../db/schema.sql", import.meta.url), "utf8");
+  await db.query(schema);
+  app.log.info("Database schema checked and applied");
+  await app.listen({ host: env.HOST, port: env.PORT });
+}
 catch (error) { app.log.error(error); await db.end(); process.exit(1); }
