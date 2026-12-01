@@ -133,6 +133,9 @@ private suspend fun otpPost(path: String, payload: JSONObject): JSONObject = wit
 
 @Composable
 private fun AuthScreen(onAuthenticated: (String) -> Unit, onDemo: () -> Unit) {
+    val context = LocalContext.current
+    var apiUrl by remember { mutableStateOf(readApiBaseUrl(context) ?: BuildConfig.API_BASE_URL) }
+    var apiConfigMessage by remember { mutableStateOf<String?>(null) }
     var phone by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
     var codeSent by remember { mutableStateOf(false) }
@@ -148,6 +151,14 @@ private fun AuthScreen(onAuthenticated: (String) -> Unit, onDemo: () -> Unit) {
         Card(shape = RoundedCornerShape(22.dp)) {
             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("تسجيل الدخول / إنشاء حساب", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Dark)
+                OutlinedTextField(apiUrl, { apiUrl = it }, modifier = Modifier.fillMaxWidth(), label = { Text("عنوان الخادم HTTPS") }, placeholder = { Text("https://your-api.onrender.com") }, singleLine = true)
+                TextButton(onClick = {
+                    if (apiUrl.trim().startsWith("https://")) {
+                        saveApiBaseUrl(context, apiUrl)
+                        apiConfigMessage = "تم حفظ عنوان الخادم."
+                    } else apiConfigMessage = "أدخل عنوان HTTPS صالحاً أولاً."
+                }, modifier = Modifier.align(Alignment.End)) { Text("حفظ عنوان الخادم") }
+                apiConfigMessage?.let { Text(it, color = if (it.startsWith("أدخل")) Color(0xFFB42318) else Brand, fontSize = 11.sp) }
                 OutlinedTextField(value = phone, onValueChange = { phone = it }, modifier = Modifier.fillMaxWidth(), label = { Text("رقم الهاتف") }, placeholder = { Text("0550123456") }, leadingIcon = { Text("+213", fontWeight = FontWeight.Bold) }, singleLine = true)
                 if (codeSent) OutlinedTextField(value = code, onValueChange = { code = it.filter(Char::isDigit).take(10) }, modifier = Modifier.fillMaxWidth(), label = { Text("رمز SMS") }, placeholder = { Text("أدخل الرمز الذي وصلك") }, singleLine = true)
                 Text(message, color = Muted, fontSize = 12.sp)
