@@ -314,6 +314,59 @@ app.get("/v1/rides/:id/location", async (request, reply) => {
   return { location: location.rows[0] ?? null, status: row.status };
 });
 
+
+const serviceRequestSchema = z.object({
+  serviceType: z.enum(["intercity", "parcel", "marketplace", "support"]),
+  pickup: z.string().trim().max(180).optional().default(""),
+  destination: z.string().trim().max(180).optional().default(""),
+  details: z.string().trim().min(5).max(2000)
+}).superRefine((value, ctx) => {
+  if (value.serviceType === "intercity" && (!value.pickup || !value.destination)) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: "pickup_and_destination_required" });
+  }
+});
+
+app.post("/v1/services/requests", async (request, reply) => {
+  if (request.authUser!.role !== "customer") return reply.code(403).send({ error: "customer_role_required" });
+  const parsed = serviceRequestSchema.safeParse(request.body);
+  if (!parsed.success) return reply.code(400).send({ error: "invalid_service_request", details: parsed.error.flatten() });
+  const p = parsed.data;
+  const result = await db.query(
+    "INSERT INTO service_requests (customer_id, service_type, pickup_label, destination_label, details, status) VALUES ($1,$2,$3,$4,$5,'submitted') RETURNING id, service_type, pickup_label, destination_label, details, status, created_at",
+    [request.authUser!.id, p.serviceType, p.pickup || null, p.destination || null, p.details]
+  );
+  return reply.code(201).send({ request: result.rows[0] });
+});
+
+app.get("/v1/services/requests/me", async (request) => {
+  const result = await db.query(
+    "SELECT id, service_type, pickup_label, destination_label, details, status, created_at FROM service_requests WHERE customer_id=$1 ORDER BY created_at DESC LIMIT 50",
+    [request.authUser!.id]
+  );
+  return { requests: result.rows };
+});
+
+app.get("/v1/admin/services/requests", async (request, reply) => {
+  if (request.authUser!.role !== "admin") return reply.code(403).send({ error: "admin_role_required" });
+  const result = await db.query(
+    "SELECT id, customer_id, service_type, pickup_label, destination_label, details, status, created_at FROM service_requests WHERE status IN ('submitted','accepted','in_progress') ORDER BY created_at ASC LIMIT 100"
+  );
+  return { requests: result.rows };
+});
+
+app.post("/v1/admin/services/requests/:id/status", async (request, reply) => {
+  if (request.authUser!.role !== "admin") return reply.code(403).send({ error: "admin_role_required" });
+  const params = z.object({ id: z.string().uuid() }).safeParse(request.params);
+  const body = z.object({ status: z.enum(["accepted", "in_progress", "completed", "rejected"]) }).safeParse(request.body);
+  if (!params.success || !body.success) return reply.code(400).send({ error: "invalid_request" });
+  const result = await db.query(
+    "UPDATE service_requests SET status=$2, updated_at=NOW() WHERE id=$1 AND status IN ('submitted','accepted','in_progress') RETURNING id, status",
+    [params.data.id, body.data.status]
+  );
+  if (!result.rowCount) return reply.code(409).send({ error: "service_request_not_active" });
+  return { request: result.rows[0] };
+});
+
 app.setErrorHandler((error, request, reply) => {
   request.log.error({ err: error }, "request failed");
   return reply.code(500).send({ error: "internal_server_error" });
