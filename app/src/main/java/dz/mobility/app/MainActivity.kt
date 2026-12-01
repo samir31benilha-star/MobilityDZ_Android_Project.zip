@@ -171,8 +171,9 @@ private fun MobilityApp() {
     var demoMode by remember { mutableStateOf(false) }
     var userRole by remember { mutableStateOf("customer") }
     LaunchedEffect(accessToken) {
-        if (accessToken != null) {
-            try { userRole = apiGetAuth("/v1/me", accessToken).optJSONObject("profile")?.optString("role", "customer") ?: "customer" }
+        val token = accessToken
+        if (token != null) {
+            try { userRole = apiGetAuth("/v1/me", token).optJSONObject("profile")?.optString("role", "customer") ?: "customer" }
             catch (_: Exception) { userRole = "customer" }
         } else userRole = "customer"
     }
