@@ -27,10 +27,13 @@ Copy `.env.example` to `.env` locally, or set values as hosting secrets. Keep `J
 - `POST /v1/rides/:id/cancel` — customer can cancel a ride while it is still requested.
 - `POST /v1/driver/location` — approved driver submits a validated GPS location.
 - `GET /v1/rides/:id/location` — ride participants can retrieve the assigned driver's latest location.
+- `POST /v1/services/requests` — submit an intercity, parcel, marketplace, or support request.
+- `GET /v1/services/requests/me` — list the authenticated customer's service requests.
+- `GET /v1/admin/services/requests` and `POST /v1/admin/services/requests/:id/status` — admin processing.
 ## Production limitations
 - Verify sender registration, country permissions, pricing, and delivery on Mobilis, Djezzy, and Ooredoo before launch.
 - Add distributed per-phone throttling, abuse detection, monitoring, HTTPS deployment, backups, key rotation, privacy policy, and security review.
-- Android supports customer OTP, authenticated ride creation, driver applications, and an authenticated driver ride inbox/lifecycle. Approved drivers can share GPS while the driver screen is open and the customer/driver API can retrieve the latest assigned location. A customer-facing live map, background location service, driver document upload, automatic dispatch/matching, and push notifications are not implemented yet.
+- Android supports customer OTP, authenticated ride creation, driver applications, and an authenticated driver ride inbox/lifecycle. Approved drivers can share GPS while the driver screen is open and the customer/driver API can retrieve the latest assigned location. A customer-facing live map, background location service, driver document upload, automatic dispatch/matching, payment processing, wallet ledger, real store catalogue/checkout, and push notifications are not implemented yet. Intercity, parcel, marketplace, and support requests currently submit to an admin queue and are not yet fulfilled by automated providers.
 - Driver application approval requires a separately provisioned administrator account; no default admin account is created.
 - CI type-checks the backend; it does not send real SMS.
 
