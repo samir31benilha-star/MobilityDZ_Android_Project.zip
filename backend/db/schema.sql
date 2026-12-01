@@ -41,3 +41,13 @@ CREATE TABLE IF NOT EXISTS driver_applications (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS driver_applications_status_created_idx ON driver_applications(status, created_at);
+
+CREATE TABLE IF NOT EXISTS driver_locations (
+  driver_id UUID PRIMARY KEY REFERENCES user_profiles(id) ON DELETE CASCADE,
+  latitude DOUBLE PRECISION NOT NULL CHECK (latitude BETWEEN -90 AND 90),
+  longitude DOUBLE PRECISION NOT NULL CHECK (longitude BETWEEN -180 AND 180),
+  accuracy_meters DOUBLE PRECISION,
+  bearing_degrees DOUBLE PRECISION,
+  speed_meters_per_second DOUBLE PRECISION,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
