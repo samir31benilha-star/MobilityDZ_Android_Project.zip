@@ -69,11 +69,19 @@ private fun securePrefs(context: Context) = EncryptedSharedPreferences.create(
 private fun readAccessToken(context: Context): String? = try { securePrefs(context).getString("access_token", null) } catch (_: Exception) { null }
 private fun writeAccessToken(context: Context, token: String) { securePrefs(context).edit().putString("access_token", token).apply() }
 private fun clearAccessToken(context: Context) { securePrefs(context).edit().remove("access_token").apply() }
+private object RuntimeConfig { @Volatile var apiBaseUrl: String? = null }
+private fun effectiveApiBaseUrl(): String = (RuntimeConfig.apiBaseUrl ?: BuildConfig.API_BASE_URL).trim().trimEnd('/')
+private fun readApiBaseUrl(context: Context): String? = try { securePrefs(context).getString("api_base_url", null) } catch (_: Exception) { null }
+private fun saveApiBaseUrl(context: Context, value: String) {
+    val cleaned = value.trim().trimEnd('/')
+    securePrefs(context).edit().putString("api_base_url", cleaned).apply()
+    RuntimeConfig.apiBaseUrl = cleaned
+}
 
 
 
 private suspend fun apiGetAuth(path: String, token: String): JSONObject = withContext(Dispatchers.IO) {
-    val base = BuildConfig.API_BASE_URL.trim().trimEnd('/')
+    val base = effectiveApiBaseUrl()
     if (base.isBlank()) throw IOException("عنوان الخادم غير مضبوط.")
     val request = Request.Builder().url("$base$path").header("Authorization", "Bearer $token").get().build()
     apiHttp.newCall(request).execute().use { response ->
@@ -176,6 +184,7 @@ private fun AuthScreen(onAuthenticated: (String) -> Unit, onDemo: () -> Unit) {
 @Composable
 private fun MobilityApp() {
     val context = LocalContext.current
+    RuntimeConfig.apiBaseUrl = readApiBaseUrl(context)
     var accessToken by remember { mutableStateOf(readAccessToken(context)) }
     var demoMode by remember { mutableStateOf(false) }
     var userRole by remember { mutableStateOf("customer") }
@@ -250,7 +259,7 @@ private fun MobilityApp() {
                 MainTab.ACTIVITY -> ActivityScreen(Modifier.padding(padding), activeRide, accessToken)
                 MainTab.SERVICES -> ServicesScreen(Modifier.padding(padding), selectedService, accessToken, { selectedService = it }, { selectedService = "" })
                 MainTab.ACCOUNT -> AccountScreen(Modifier.padding(padding), accessToken, userRole, { tab = MainTab.SETTINGS }, { clearAccessToken(context); accessToken = null; demoMode = false })
-                MainTab.SETTINGS -> SettingsScreen(Modifier.padding(padding))
+                MainTab.SETTINGS -> SettingsScreen(Modifier.padding(padding), context)
             }
         }
     }
@@ -865,11 +874,13 @@ private fun AccountScreen(
 }
 
 @Composable
-private fun SettingsScreen(modifier: Modifier = Modifier) {
+private fun SettingsScreen(modifier: Modifier = Modifier, context: Context) {
     var notifications by remember { mutableStateOf(true) }
     var rideUpdates by remember { mutableStateOf(true) }
     var smsUpdates by remember { mutableStateOf(false) }
     var language by remember { mutableStateOf("العربية") }
+    var apiUrl by remember { mutableStateOf(readApiBaseUrl(context) ?: BuildConfig.API_BASE_URL) }
+    var apiMessage by remember { mutableStateOf<String?>(null) }
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Text("الإعدادات", fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Dark)
@@ -883,6 +894,22 @@ private fun SettingsScreen(modifier: Modifier = Modifier) {
                     SettingSwitchRow("تحديثات الرحلات", rideUpdates) { rideUpdates = it }
                     SettingSwitchRow("تنبيهات الرسائل النصية", smsUpdates) { smsUpdates = it }
                     Text("التفضيلات محلية حالياً؛ لم يتم ربط خدمة الإشعارات بالخادم بعد.", color = Muted, fontSize = 11.sp)
+                }
+            }
+        }
+        item {
+            Card(shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text("عنوان خادم التطبيق", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Dark)
+                    OutlinedTextField(apiUrl, { apiUrl = it }, modifier = Modifier.fillMaxWidth(), label = { Text("API HTTPS URL") }, placeholder = { Text("https://your-api.onrender.com") }, singleLine = true)
+                    Button(onClick = {
+                        if (apiUrl.trim().startsWith("https://")) {
+                            saveApiBaseUrl(context, apiUrl)
+                            apiMessage = "تم حفظ عنوان الخادم بأمان."
+                        } else apiMessage = "أدخل عنوان HTTPS صالحاً."
+                    }, modifier = Modifier.fillMaxWidth()) { Text("حفظ عنوان الخادم") }
+                    apiMessage?.let { Text(it, color = if (it.startsWith("أدخل")) Color(0xFFB42318) else Brand, fontSize = 12.sp) }
+                    Text("يمكنك إدخال عنوان Render بعد نشر الخادم دون إعادة بناء APK.", color = Muted, fontSize = 11.sp)
                 }
             }
         }
