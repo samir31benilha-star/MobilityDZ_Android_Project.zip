@@ -51,3 +51,17 @@ CREATE TABLE IF NOT EXISTS driver_locations (
   speed_meters_per_second DOUBLE PRECISION,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS service_requests (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  customer_id UUID NOT NULL REFERENCES user_profiles(id),
+  service_type VARCHAR(20) NOT NULL CHECK (service_type IN ('intercity','parcel','marketplace','support')),
+  pickup_label VARCHAR(180),
+  destination_label VARCHAR(180),
+  details TEXT NOT NULL CHECK (char_length(details) BETWEEN 5 AND 2000),
+  status VARCHAR(20) NOT NULL DEFAULT 'submitted' CHECK (status IN ('submitted','accepted','in_progress','completed','rejected')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS service_requests_customer_created_idx ON service_requests(customer_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS service_requests_status_created_idx ON service_requests(status, created_at);
