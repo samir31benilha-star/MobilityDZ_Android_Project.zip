@@ -55,7 +55,7 @@ app.addHook("preHandler", async (request, reply) => {
 });
 
 function normalizeAlgerianPhone(input: string): string | null {
-  const compact = input.replace(/[\\s().-]/g, "");
+  const compact = input.replace(/[\s().-]/g, "");
   let digits = compact;
   if (digits.startsWith("+213")) digits = digits.slice(4);
   else if (digits.startsWith("00213")) digits = digits.slice(5);
@@ -124,10 +124,131 @@ app.post("/v1/rides", async (request, reply) => {
 
 app.get("/v1/rides/me", async (request) => {
   const result = await db.query(
-    "SELECT id, pickup_label, destination_label, ride_class, status, created_at FROM rides WHERE customer_id = $1 ORDER BY created_at DESC LIMIT 50",
+    "SELECT id, pickup_label, destination_label, ride_class, status, created_at FROM rides WHERE customer_id = $1 OR driver_id = $1 ORDER BY created_at DESC LIMIT 50",
     [request.authUser!.id]
   );
   return { rides: result.rows };
+});
+
+
+const driverApplicationSchema = z.object({
+  fullName: z.string().trim().min(3).max(120),
+  vehicleMake: z.string().trim().min(2).max(60),
+  vehicleModel: z.string().trim().min(1).max(60),
+  vehicleYear: z.number().int().min(1990).max(new Date().getFullYear() + 1),
+  vehicleColor: z.string().trim().min(2).max(40),
+  plateNumber: z.string().trim().min(3).max(24)
+});
+
+app.post("/v1/driver/applications", async (request, reply) => {
+  if (request.authUser!.role !== "customer") return reply.code(403).send({ error: "customer_role_required" });
+  const parsed = driverApplicationSchema.safeParse(request.body);
+  if (!parsed.success) return reply.code(400).send({ error: "invalid_application", details: parsed.error.flatten() });
+  const a = parsed.data;
+  const result = await db.query(
+    `INSERT INTO driver_applications (user_id, full_name, vehicle_make, vehicle_model, vehicle_year, vehicle_color, plate_number)
+     VALUES ($1,$2,$3,$4,$5,$6,$7)
+     ON CONFLICT (user_id) DO UPDATE SET full_name=EXCLUDED.full_name, vehicle_make=EXCLUDED.vehicle_make,
+       vehicle_model=EXCLUDED.vehicle_model, vehicle_year=EXCLUDED.vehicle_year, vehicle_color=EXCLUDED.vehicle_color,
+       plate_number=EXCLUDED.plate_number, status='pending', updated_at=NOW()
+     WHERE driver_applications.status <> 'approved'
+     RETURNING id, status, created_at, updated_at`,
+    [request.authUser!.id, a.fullName, a.vehicleMake, a.vehicleModel, a.vehicleYear, a.vehicleColor, a.plateNumber]
+  );
+  if (!result.rowCount) return reply.code(409).send({ error: "driver_application_already_approved" });
+  return reply.code(201).send({ application: result.rows[0] });
+});
+
+app.get("/v1/driver/applications/me", async (request, reply) => {
+  const result = await db.query("SELECT id, full_name, vehicle_make, vehicle_model, vehicle_year, vehicle_color, plate_number, status, created_at, updated_at FROM driver_applications WHERE user_id=$1", [request.authUser!.id]);
+  return { application: result.rows[0] ?? null };
+});
+
+app.get("/v1/admin/driver-applications", async (request, reply) => {
+  if (request.authUser!.role !== "admin") return reply.code(403).send({ error: "admin_role_required" });
+  const result = await db.query("SELECT id, user_id, full_name, vehicle_make, vehicle_model, vehicle_year, vehicle_color, plate_number, status, created_at FROM driver_applications WHERE status='pending' ORDER BY created_at ASC LIMIT 100");
+  return { applications: result.rows };
+});
+
+app.post("/v1/admin/driver-applications/:id/review", async (request, reply) => {
+  if (request.authUser!.role !== "admin") return reply.code(403).send({ error: "admin_role_required" });
+  const params = z.object({ id: z.string().uuid() }).safeParse(request.params);
+  const body = z.object({ decision: z.enum(["approve", "reject"]) }).safeParse(request.body);
+  if (!params.success || !body.success) return reply.code(400).send({ error: "invalid_request" });
+  const client = await db.connect();
+  try {
+    await client.query("BEGIN");
+    const appRow = await client.query("SELECT user_id, status FROM driver_applications WHERE id=$1 FOR UPDATE", [params.data.id]);
+    if (!appRow.rowCount || appRow.rows[0].status !== "pending") {
+      await client.query("ROLLBACK");
+      return reply.code(409).send({ error: "application_not_pending" });
+    }
+    const nextStatus = body.data.decision === "approve" ? "approved" : "rejected";
+    await client.query("UPDATE driver_applications SET status=$2, reviewer_id=$3, reviewed_at=NOW(), updated_at=NOW() WHERE id=$1", [params.data.id, nextStatus, request.authUser!.id]);
+    if (nextStatus === "approved") await client.query("UPDATE user_profiles SET role='driver', updated_at=NOW() WHERE id=$1", [appRow.rows[0].user_id]);
+    await client.query("COMMIT");
+    return { status: nextStatus };
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally { client.release(); }
+});
+
+app.get("/v1/driver/rides/available", async (request, reply) => {
+  if (request.authUser!.role !== "driver") return reply.code(403).send({ error: "driver_role_required" });
+  const approved = await db.query("SELECT 1 FROM driver_applications WHERE user_id=$1 AND status='approved'", [request.authUser!.id]);
+  if (!approved.rowCount) return reply.code(403).send({ error: "driver_not_approved" });
+  const result = await db.query("SELECT id, pickup_label, destination_label, ride_class, status, created_at FROM rides WHERE status='requested' AND driver_id IS NULL ORDER BY created_at ASC LIMIT 50");
+  return { rides: result.rows };
+});
+
+app.post("/v1/driver/rides/:id/accept", async (request, reply) => {
+  if (request.authUser!.role !== "driver") return reply.code(403).send({ error: "driver_role_required" });
+  const params = z.object({ id: z.string().uuid() }).safeParse(request.params);
+  if (!params.success) return reply.code(400).send({ error: "invalid_ride_id" });
+  const approved = await db.query("SELECT 1 FROM driver_applications WHERE user_id=$1 AND status='approved'", [request.authUser!.id]);
+  if (!approved.rowCount) return reply.code(403).send({ error: "driver_not_approved" });
+  const client = await db.connect();
+  try {
+    await client.query("BEGIN");
+    const ride = await client.query("SELECT id, status, driver_id FROM rides WHERE id=$1 FOR UPDATE", [params.data.id]);
+    if (!ride.rowCount || ride.rows[0].status !== "requested" || ride.rows[0].driver_id) {
+      await client.query("ROLLBACK");
+      return reply.code(409).send({ error: "ride_no_longer_available" });
+    }
+    const updated = await client.query("UPDATE rides SET driver_id=$2, status='accepted', updated_at=NOW() WHERE id=$1 RETURNING id, pickup_label, destination_label, ride_class, status, created_at", [params.data.id, request.authUser!.id]);
+    await client.query("COMMIT");
+    return { ride: updated.rows[0] };
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally { client.release(); }
+});
+
+app.post("/v1/driver/rides/:id/status", async (request, reply) => {
+  if (request.authUser!.role !== "driver") return reply.code(403).send({ error: "driver_role_required" });
+  const params = z.object({ id: z.string().uuid() }).safeParse(request.params);
+  const body = z.object({ status: z.enum(["driver_arrived", "in_progress", "completed"]) }).safeParse(request.body);
+  if (!params.success || !body.success) return reply.code(400).send({ error: "invalid_request" });
+  const expected: Record<string, string> = { driver_arrived: "accepted", in_progress: "driver_arrived", completed: "in_progress" };
+  const result = await db.query(
+    "UPDATE rides SET status=$3, updated_at=NOW() WHERE id=$1 AND driver_id=$2 AND status=$4 RETURNING id, status, updated_at",
+    [params.data.id, request.authUser!.id, body.data.status, expected[body.data.status]]
+  );
+  if (!result.rowCount) return reply.code(409).send({ error: "invalid_ride_transition_or_not_assigned" });
+  return { ride: result.rows[0] };
+});
+
+app.post("/v1/rides/:id/cancel", async (request, reply) => {
+  if (request.authUser!.role !== "customer") return reply.code(403).send({ error: "customer_role_required" });
+  const params = z.object({ id: z.string().uuid() }).safeParse(request.params);
+  if (!params.success) return reply.code(400).send({ error: "invalid_ride_id" });
+  const result = await db.query(
+    "UPDATE rides SET status='cancelled', updated_at=NOW() WHERE id=$1 AND customer_id=$2 AND status='requested' RETURNING id, status, updated_at",
+    [params.data.id, request.authUser!.id]
+  );
+  if (!result.rowCount) return reply.code(409).send({ error: "ride_cannot_be_cancelled" });
+  return { ride: result.rows[0] };
 });
 
 app.setErrorHandler((error, request, reply) => {
