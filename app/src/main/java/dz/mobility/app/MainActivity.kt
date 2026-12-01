@@ -237,7 +237,7 @@ private fun MobilityApp() {
                     Modifier.padding(padding), pickup, { pickup = it }, destination, { destination = it },
                     rideClass, { rideClass = it }, activeRide, { activeRide = it }, accessToken
                 )
-                MainTab.ACTIVITY -> ActivityScreen(Modifier.padding(padding), activeRide)
+                MainTab.ACTIVITY -> ActivityScreen(Modifier.padding(padding), activeRide, accessToken)
                 MainTab.SERVICES -> ServicesScreen(Modifier.padding(padding), { selectedService = it })
                 MainTab.ACCOUNT -> AccountScreen(Modifier.padding(padding), accessToken, userRole, { tab = MainTab.SETTINGS }, { clearAccessToken(context); accessToken = null; demoMode = false })
                 MainTab.SETTINGS -> SettingsScreen(Modifier.padding(padding))
@@ -479,19 +479,68 @@ private fun MetricCard(label1: String, value1: String, label2: String, value2: S
     }
 }
 
+
 @Composable
-private fun ActivityScreen(modifier: Modifier = Modifier, activeRide: Boolean) {
-    Column(modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("نشاطي", fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Dark)
-        if (activeRide) {
-            Card {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+private fun ActivityScreen(modifier: Modifier = Modifier, activeRide: Boolean, accessToken: String?) {
+    var rides by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var loading by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(accessToken) {
+        if (!accessToken.isNullOrBlank()) {
+            loading = true
+            try { rides = apiGetAuth("/v1/rides/me", accessToken).optJSONArray("rides").toRideList() }
+            catch (e: Exception) { message = "تعذر تحميل سجل الرحلات: ${e.message}" }
+            finally { loading = false }
+        }
+    }
+    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { Text("نشاطي", fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Dark) }
+        if (accessToken.isNullOrBlank()) {
+            if (activeRide) item {
+                Card { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("طلب رحلة تجريبي", fontWeight = FontWeight.Bold, color = Brand)
                     Text("تم حفظ الطلب محلياً على هذا الجهاز.")
+                } }
+            } else item { EmptyState(Icons.Default.ReceiptLong, "لا توجد رحلات بعد", "سجّل الدخول لعرض سجل الرحلات الحقيقي.") }
+        } else {
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (loading) "جارٍ التحديث..." else "سجل الرحلات", modifier = Modifier.weight(1f), color = Muted)
+                    IconButton(onClick = {
+                        scope.launch {
+                            loading = true
+                            try { rides = apiGetAuth("/v1/rides/me", accessToken).optJSONArray("rides").toRideList(); message = null }
+                            catch (e: Exception) { message = e.message }
+                            finally { loading = false }
+                        }
+                    }, enabled = !loading) { Icon(Icons.Default.Refresh, "تحديث") }
                 }
             }
-        } else {
-            EmptyState(Icons.Default.ReceiptLong, "لا توجد رحلات أو طلبات بعد", "ستظهر هنا الرحلات والطلبات بعد ربط الحساب والخادم.")
+            message?.let { item { Text(it, color = Color(0xFFB42318), fontSize = 12.sp) } }
+            if (rides.isEmpty() && !loading) item { EmptyState(Icons.Default.ReceiptLong, "لا توجد رحلات بعد", "ستظهر طلباتك ورحلاتك هنا.") }
+            items(rides, key = { it.optString("id") }) { ride ->
+                val status = ride.optString("status")
+                Card(shape = RoundedCornerShape(16.dp)) {
+                    Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("الحالة: $status", color = Brand, fontWeight = FontWeight.Bold)
+                        Text("من: ${ride.optString("pickup_label")}")
+                        Text("إلى: ${ride.optString("destination_label")}")
+                        Text("الفئة: ${ride.optString("ride_class")}")
+                        if (status == "requested") {
+                            OutlinedButton(onClick = {
+                                scope.launch {
+                                    try {
+                                        apiPostAuth("/v1/rides/${ride.optString("id")}/cancel", accessToken)
+                                        rides = apiGetAuth("/v1/rides/me", accessToken).optJSONArray("rides").toRideList()
+                                        message = "تم إلغاء الطلب."
+                                    } catch (e: Exception) { message = "تعذر الإلغاء: ${e.message}" }
+                                }
+                            }, modifier = Modifier.fillMaxWidth()) { Text("إلغاء الطلب") }
+                        }
+                    }
+                }
+            }
         }
     }
 }
