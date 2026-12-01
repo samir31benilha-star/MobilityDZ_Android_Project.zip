@@ -18,6 +18,8 @@ jobs:
           node-version: '22'
       - name: Install backend dependencies
         run: npm install
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
       - name: Type-check backend
         run: npm run typecheck
   android-build:
