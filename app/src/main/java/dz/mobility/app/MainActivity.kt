@@ -680,7 +680,14 @@ private fun ServiceRequestForm(modifier: Modifier, service: String, accessToken:
     var details by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    var serviceRequests by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     val scope = rememberCoroutineScope()
+    LaunchedEffect(accessToken) {
+        if (!accessToken.isNullOrBlank()) {
+            try { serviceRequests = apiGetAuth("/v1/services/requests/me", accessToken).optJSONArray("requests").toRideList() }
+            catch (_: Exception) { }
+        }
+    }
     val serviceType = when (service) {
         "بين المدن" -> "intercity"
         "توصيل الطرود" -> "parcel"
@@ -719,6 +726,7 @@ private fun ServiceRequestForm(modifier: Modifier, service: String, accessToken:
                                         val payload = JSONObject().put("serviceType", serviceType).put("pickup", pickup).put("destination", destination).put("details", details)
                                         val result = apiPostAuth("/v1/services/requests", token, payload)
                                         val request = result.optJSONObject("request")
+                                        serviceRequests = apiGetAuth("/v1/services/requests/me", token).optJSONArray("requests").toRideList()
                                         message = "تم حفظ الطلب. رقم الطلب: ${request?.optString("id") ?: "تم"}"
                                     } catch (e: Exception) { message = "تعذر إرسال الطلب: ${e.message}" }
                                     finally { busy = false }
@@ -728,6 +736,18 @@ private fun ServiceRequestForm(modifier: Modifier, service: String, accessToken:
                             if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("إرسال الطلب")
                         }
                         message?.let { Text(it, color = if (it.startsWith("تعذر") || it.startsWith("يجب")) Color(0xFFB42318) else Brand, fontSize = 12.sp) }
+                    }
+                }
+            }
+        }
+        if (serviceRequests.isNotEmpty()) {
+            item { Text("طلباتي السابقة", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Dark) }
+            items(serviceRequests, key = { "service-history-${it.optString("id")}" }) { item ->
+                Card(shape = RoundedCornerShape(14.dp)) {
+                    Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("الحالة: ${item.optString("status")}", color = Brand, fontWeight = FontWeight.Bold)
+                        Text(item.optString("details"), color = Dark, fontSize = 12.sp)
+                        Text("${item.optString("pickup_label", "")} → ${item.optString("destination_label", "")}", color = Muted, fontSize = 11.sp)
                     }
                 }
             }
