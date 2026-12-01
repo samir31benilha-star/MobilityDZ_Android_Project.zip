@@ -251,6 +251,49 @@ app.post("/v1/rides/:id/cancel", async (request, reply) => {
   return { ride: result.rows[0] };
 });
 
+
+const driverLocationSchema = z.object({
+  latitude: z.number().min(-90).max(90),
+  longitude: z.number().min(-180).max(180),
+  accuracyMeters: z.number().min(0).max(1000).optional(),
+  bearingDegrees: z.number().min(0).max(360).optional(),
+  speedMetersPerSecond: z.number().min(0).max(100).optional()
+});
+
+app.post("/v1/driver/location", async (request, reply) => {
+  if (request.authUser!.role !== "driver") return reply.code(403).send({ error: "driver_role_required" });
+  const parsed = driverLocationSchema.safeParse(request.body);
+  if (!parsed.success) return reply.code(400).send({ error: "invalid_location", details: parsed.error.flatten() });
+  const approved = await db.query("SELECT 1 FROM driver_applications WHERE user_id=$1 AND status='approved'", [request.authUser!.id]);
+  if (!approved.rowCount) return reply.code(403).send({ error: "driver_not_approved" });
+  const p = parsed.data;
+  const result = await db.query(
+    `INSERT INTO driver_locations (driver_id, latitude, longitude, accuracy_meters, bearing_degrees, speed_meters_per_second, updated_at)
+     VALUES ($1,$2,$3,$4,$5,$6,NOW())
+     ON CONFLICT (driver_id) DO UPDATE SET latitude=EXCLUDED.latitude, longitude=EXCLUDED.longitude,
+       accuracy_meters=EXCLUDED.accuracy_meters, bearing_degrees=EXCLUDED.bearing_degrees,
+       speed_meters_per_second=EXCLUDED.speed_meters_per_second, updated_at=NOW()
+     RETURNING latitude, longitude, accuracy_meters, bearing_degrees, speed_meters_per_second, updated_at`,
+    [request.authUser!.id, p.latitude, p.longitude, p.accuracyMeters ?? null, p.bearingDegrees ?? null, p.speedMetersPerSecond ?? null]
+  );
+  return { location: result.rows[0] };
+});
+
+app.get("/v1/rides/:id/location", async (request, reply) => {
+  const params = z.object({ id: z.string().uuid() }).safeParse(request.params);
+  if (!params.success) return reply.code(400).send({ error: "invalid_ride_id" });
+  const ride = await db.query("SELECT customer_id, driver_id, status FROM rides WHERE id=$1", [params.data.id]);
+  if (!ride.rowCount) return reply.code(404).send({ error: "ride_not_found" });
+  const row = ride.rows[0] as { customer_id: string; driver_id: string | null; status: string };
+  if (request.authUser!.id !== row.customer_id && request.authUser!.id !== row.driver_id) return reply.code(403).send({ error: "ride_access_denied" });
+  if (!row.driver_id) return { location: null, status: row.status };
+  const location = await db.query(
+    "SELECT latitude, longitude, accuracy_meters, bearing_degrees, speed_meters_per_second, updated_at FROM driver_locations WHERE driver_id=$1",
+    [row.driver_id]
+  );
+  return { location: location.rows[0] ?? null, status: row.status };
+});
+
 app.setErrorHandler((error, request, reply) => {
   request.log.error({ err: error }, "request failed");
   return reply.code(500).send({ error: "internal_server_error" });
