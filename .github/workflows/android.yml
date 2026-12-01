@@ -11,6 +11,28 @@ permissions:
 jobs:
   backend-check:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: mobility_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d mobility_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      NODE_ENV: test
+      HOST: 127.0.0.1
+      PORT: 8080
+      DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/mobility_test
+      DATABASE_SSL: "false"
+      JWT_ISSUER: http://127.0.0.1:8080/
+      JWT_AUDIENCE: mobility-dz-api
     defaults:
       run:
         working-directory: backend
@@ -21,10 +43,40 @@ jobs:
           node-version: '22'
       - name: Install backend dependencies
         run: npm install
+      - name: Generate ephemeral CI JWT keys
+        run: |
+          node --input-type=module <<'NODE' >> "$GITHUB_ENV"
+          import { generateKeyPairSync } from "node:crypto";
+          const pair = generateKeyPairSync("rsa", {
+            modulusLength: 2048,
+            publicKeyEncoding: { type: "spki", format: "pem" },
+            privateKeyEncoding: { type: "pkcs8", format: "pem" }
+          });
+          console.log("JWT_PUBLIC_KEY_BASE64=" + Buffer.from(pair.publicKey).toString("base64"));
+          console.log("JWT_PRIVATE_KEY_BASE64=" + Buffer.from(pair.privateKey).toString("base64"));
+          NODE
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high
       - name: Type-check backend
         run: npm run typecheck
+      - name: Build backend
+        run: npm run build
+      - name: Start API for integration tests
+        run: |
+          npm start > server.log 2>&1 &
+          echo $! > server.pid
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8080/health; then exit 0; fi
+            sleep 2
+          done
+          cat server.log
+          exit 1
+      - name: Run API integration smoke tests
+        run: npm run test:smoke
+      - name: Stop test API
+        if: always()
+        run: |
+          if [ -f server.pid ]; then kill "$(cat server.pid)" || true; fi
   android-build:
     runs-on: ubuntu-latest
     steps:
