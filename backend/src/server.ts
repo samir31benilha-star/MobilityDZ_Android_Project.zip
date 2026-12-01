@@ -32,7 +32,7 @@ const privateKey = privateKeyPem ? await importPKCS8(privateKeyPem, "RS256") : n
 const twilioReady = Boolean(env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN && env.TWILIO_VERIFY_SERVICE_SID);
 const twilioClient = twilioReady ? twilio(env.TWILIO_ACCOUNT_SID!, env.TWILIO_AUTH_TOKEN!) : null;
 const db = new Pool({ connectionString: env.DATABASE_URL, ssl: env.DATABASE_SSL === "true" ? { rejectUnauthorized: true } : undefined, max: 10, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 5_000 });
-const app = Fastify({ logger: true, bodyLimit: 32 * 1024, trustProxy: false });
+const app = Fastify({ logger: true, bodyLimit: 32 * 1024, trustProxy: env.NODE_ENV === "production" ? 1 : false });
 await app.register(helmet);
 await app.register(rateLimit, { max: 100, timeWindow: "1 minute" });
 
@@ -94,8 +94,8 @@ app.post("/v1/auth/otp/verify", { config: { rateLimit: { max: 5, timeWindow: "10
 });
 
 app.get("/health", async (_request, reply) => {
-  try { await db.query("SELECT 1"); return { status: "ok", database: "connected", smsProviderConfigured: twilioReady }; }
-  catch { return reply.code(503).send({ status: "degraded", database: "unavailable", smsProviderConfigured: twilioReady }); }
+  try { await db.query("SELECT 1"); return { status: "ok", database: "connected", smsProviderConfigured: twilioReady, authConfigured: Boolean(privateKey) }; }
+  catch { return reply.code(503).send({ status: "degraded", database: "unavailable", smsProviderConfigured: twilioReady, authConfigured: Boolean(privateKey) }); }
 });
 
 app.get("/v1/me", async (request, reply) => {
