@@ -9,7 +9,8 @@
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "promote-admin": "npm run build && node dist/promote-admin.js",
-    "generate-jwt-keys": "npm run build && node dist/generate-jwt-keys.js"
+    "generate-jwt-keys": "npm run build && node dist/generate-jwt-keys.js",
+    "test:smoke": "node test/smoke.mjs"
   },
   "engines": {
     "node": ">=22"
