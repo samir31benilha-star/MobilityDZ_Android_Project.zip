@@ -26,6 +26,8 @@ import kotlinx.coroutines.withContext
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -142,7 +144,7 @@ private fun AuthScreen(onAuthenticated: (String) -> Unit, onDemo: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("أدخل رقم هاتفك الجزائري لإنشاء حساب أو تسجيل الدخول") }
     val scope = rememberCoroutineScope()
-    Column(Modifier.fillMaxSize().background(Bg).padding(22.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxSize().background(Bg).verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(Icons.Default.LocalTaxi, null, tint = Brand, modifier = Modifier.size(58.dp))
         Spacer(Modifier.height(12.dp))
         Text("Mobility DZ", fontSize = 29.sp, fontWeight = FontWeight.Bold, color = Dark)
