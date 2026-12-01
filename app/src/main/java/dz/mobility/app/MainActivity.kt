@@ -60,7 +60,7 @@ private fun readAccessToken(context: Context): String? = try { securePrefs(conte
 private fun writeAccessToken(context: Context, token: String) { securePrefs(context).edit().putString("access_token", token).apply() }
 
 private suspend fun otpPost(path: String, payload: JSONObject): JSONObject = withContext(Dispatchers.IO) {
-    val base = BuildConfig.API_BASE_URL.trim().trimEnd("/")
+    val base = BuildConfig.API_BASE_URL.trim().trimEnd('/')
     if (base.isBlank()) throw IOException("عنوان الخادم غير مضبوط. يجب نشر API وضبط MOBILITY_API_BASE_URL.")
     val body = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
     val request = Request.Builder().url("$base$path").post(body).build()
