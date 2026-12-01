@@ -59,6 +59,21 @@ private fun securePrefs(context: Context) = EncryptedSharedPreferences.create(
 private fun readAccessToken(context: Context): String? = try { securePrefs(context).getString("access_token", null) } catch (_: Exception) { null }
 private fun writeAccessToken(context: Context, token: String) { securePrefs(context).edit().putString("access_token", token).apply() }
 
+
+private suspend fun createRideRequest(token: String, pickup: String, destination: String, rideClass: String): JSONObject = withContext(Dispatchers.IO) {
+    val base = BuildConfig.API_BASE_URL.trim().trimEnd('/')
+    if (base.isBlank()) throw IOException("عنوان الخادم غير مضبوط.")
+    val payload = JSONObject().put("pickup", pickup).put("destination", destination).put("rideClass", rideClass)
+    val body = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+    val request = Request.Builder().url("$base/v1/rides").header("Authorization", "Bearer $token").post(body).build()
+    apiHttp.newCall(request).execute().use { response ->
+        val raw = response.body?.string().orEmpty()
+        val result = try { JSONObject(raw) } catch (_: Exception) { JSONObject() }
+        if (!response.isSuccessful) throw IOException(result.optString("error", "HTTP ${response.code}"))
+        result
+    }
+}
+
 private suspend fun otpPost(path: String, payload: JSONObject): JSONObject = withContext(Dispatchers.IO) {
     val base = BuildConfig.API_BASE_URL.trim().trimEnd('/')
     if (base.isBlank()) throw IOException("عنوان الخادم غير مضبوط. يجب نشر API وضبط MOBILITY_API_BASE_URL.")
@@ -186,7 +201,7 @@ private fun MobilityApp() {
             when (tab) {
                 MainTab.HOME -> if (driverMode) DriverHome(Modifier.padding(padding)) else RideHome(
                     Modifier.padding(padding), pickup, { pickup = it }, destination, { destination = it },
-                    rideClass, { rideClass = it }, activeRide, { activeRide = it }
+                    rideClass, { rideClass = it }, activeRide, { activeRide = it }, accessToken
                 )
                 MainTab.ACTIVITY -> ActivityScreen(Modifier.padding(padding), activeRide)
                 MainTab.SERVICES -> ServicesScreen(Modifier.padding(padding), { selectedService = it })
@@ -208,8 +223,12 @@ private fun RideHome(
     rideClass: String,
     onRideClass: (String) -> Unit,
     activeRide: Boolean,
-    onActiveRide: (Boolean) -> Unit
+    onActiveRide: (Boolean) -> Unit,
+    accessToken: String?
 ) {
+    var sendingRide by remember { mutableStateOf(false) }
+    var rideMessage by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
@@ -256,24 +275,51 @@ private fun RideHome(
         }
         item {
             Button(
-                onClick = { onActiveRide(true) },
-                enabled = destination.isNotBlank() && !activeRide,
+                onClick = {
+                    if (accessToken.isNullOrBlank()) {
+                        onActiveRide(true)
+                        rideMessage = "تم إنشاء طلب تجريبي محلياً فقط."
+                    } else {
+                        scope.launch {
+                            sendingRide = true
+                            rideMessage = "جارٍ إرسال طلب الرحلة إلى الخادم..."
+                            try {
+                                val classKey = when (rideClass) {
+                                    "مريح" -> "comfort"
+                                    "عائلي" -> "family"
+                                    else -> "economy"
+                                }
+                                val result = createRideRequest(accessToken, pickup, destination, classKey)
+                                val ride = result.optJSONObject("ride")
+                                onActiveRide(true)
+                                rideMessage = "تم إرسال طلب الرحلة إلى الخادم. الحالة: ${ride?.optString("status", "requested") ?: "requested"}"
+                            } catch (e: Exception) {
+                                rideMessage = "تعذر إرسال الطلب: ${e.message ?: "خطأ اتصال"}"
+                            } finally {
+                                sendingRide = false
+                            }
+                        }
+                    }
+                },
+                enabled = destination.isNotBlank() && !activeRide && !sendingRide,
                 modifier = Modifier.fillMaxWidth().height(54.dp),
                 shape = RoundedCornerShape(15.dp)
             ) {
-                Icon(Icons.Default.Search, null)
+                if (sendingRide) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                else Icon(Icons.Default.Search, null)
                 Spacer(Modifier.width(8.dp))
-                Text(if (activeRide) "يوجد طلب تجريبي نشط" else "اعرض خيارات الرحلة")
+                Text(if (activeRide) "يوجد طلب نشط" else if (sendingRide) "جارٍ الإرسال..." else "اطلب الرحلة")
             }
+            rideMessage?.let { Text(it, color = if (it.startsWith("تعذر")) Color(0xFFB42318) else Brand, fontSize = 12.sp) }
         }
         if (activeRide) item {
             Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFE6F5EF)), shape = RoundedCornerShape(16.dp)) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("طلب تجريبي محفوظ على الجهاز", color = Brand, fontWeight = FontWeight.Bold)
+                    Text(if (accessToken.isNullOrBlank()) "طلب تجريبي محفوظ على الجهاز" else "طلب رحلة مسجل في الخادم", color = Brand, fontWeight = FontWeight.Bold)
                     Text("من: $pickup")
                     Text("إلى: $destination")
                     Text("الفئة: $rideClass")
-                    Text("لا يوجد حالياً إرسال إلى سائق أو تتبع مباشر؛ يتطلب ذلك خادماً متصلاً.")
+                    Text("توزيع السائقين والتتبع المباشر لم يُفعّلا بعد.")
                     OutlinedButton(onClick = { onActiveRide(false) }) { Text("إلغاء الطلب التجريبي") }
                 }
             }
