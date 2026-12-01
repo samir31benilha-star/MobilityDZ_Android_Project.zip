@@ -16,9 +16,18 @@ Copy `.env.example` to `.env` locally, or set values as hosting secrets. Keep `J
 - `GET /health` — database and SMS configuration status.
 - `GET /v1/me` — authenticated profile.
 - `POST /v1/rides` — authenticated ride request.
-- `GET /v1/rides/me` — ride history.
+- `GET /v1/rides/me` — ride history for the authenticated customer or driver.
+- `POST /v1/driver/applications` — submit a driver application; approval is not automatic.
+- `GET /v1/driver/applications/me` — current driver application status.
+- `GET /v1/admin/driver-applications` — admin-only pending applications.
+- `POST /v1/admin/driver-applications/:id/review` — admin approves or rejects an application; approval changes the account role to driver.
+- `GET /v1/driver/rides/available` — list unassigned requests for approved drivers.
+- `POST /v1/driver/rides/:id/accept` — transactionally accept one available ride.
+- `POST /v1/driver/rides/:id/status` — transition accepted → driver_arrived → in_progress → completed.
+- `POST /v1/rides/:id/cancel` — customer can cancel a ride while it is still requested.
 ## Production limitations
 - Verify sender registration, country permissions, pricing, and delivery on Mobilis, Djezzy, and Ooredoo before launch.
 - Add distributed per-phone throttling, abuse detection, monitoring, HTTPS deployment, backups, key rotation, privacy policy, and security review.
-- Android is not yet connected to these endpoints; the settings screen displays status only.
+- Android supports customer OTP, authenticated ride creation, driver applications, and an authenticated driver ride inbox/lifecycle. Live GPS, driver document upload, automatic matching, and push notifications are not implemented yet.
+- Driver application approval requires a separately provisioned administrator account; no default admin account is created.
 - CI type-checks the backend; it does not send real SMS.
