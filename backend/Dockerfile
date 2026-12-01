@@ -12,5 +12,6 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm install --omit=dev
 COPY --from=build /app/dist ./dist
+COPY db ./db
 EXPOSE 8080
 CMD ["node", "dist/server.js"]
