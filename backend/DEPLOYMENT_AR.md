@@ -15,16 +15,16 @@
 5. افتح إعدادات خدمة API وأضف المتغيرات السرية الناقصة كما هو موضح أدناه، ثم أعد النشر.
 
 ## 3) إنشاء مفاتيح JWT
-أنشئ زوج RSA 2048 على جهاز آمن أو بيئة موثوقة. لا تضع المفتاح الخاص في GitHub أو APK.
+
+أنشئ زوج RSA 2048 على جهاز موثوق تملكه، وليس داخل APK أو في مستودع GitHub. إذا كنت تستخدم Termux وثبّت Node.js 22 أو أحدث:
 
 ```bash
-openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out jwt-private.pem
-openssl pkey -in jwt-private.pem -pubout -out jwt-public.pem
-base64 -w0 jwt-private.pem
-base64 -w0 jwt-public.pem
+cd backend
+npm install
+npm run generate-jwt-keys
 ```
 
-ضع ناتج المفتاح الخاص في `JWT_PRIVATE_KEY_BASE64` وناتج المفتاح العام في `JWT_PUBLIC_KEY_BASE64` داخل Environment في Render.
+سيطبع الأمر سطرين باسم `JWT_PUBLIC_KEY_BASE64` و`JWT_PRIVATE_KEY_BASE64`. احتفظ بهما بأمان. المفتاح الخاص سرّي تماماً؛ لا ترسله في المحادثة ولا تحفظه في ملفات المشروع أو GitHub.
 
 ## 4) متغيرات Render
 
