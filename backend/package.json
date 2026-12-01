@@ -8,7 +8,8 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "promote-admin": "npm run build && node dist/promote-admin.js"
+    "promote-admin": "npm run build && node dist/promote-admin.js",
+    "generate-jwt-keys": "npm run build && node dist/generate-jwt-keys.js"
   },
   "engines": {
     "node": ">=22"
