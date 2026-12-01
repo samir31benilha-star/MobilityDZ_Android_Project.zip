@@ -31,8 +31,8 @@ async function call(path, method = "GET", auth = null, body = undefined, expecte
 const customerId = randomUUID();
 const adminId = randomUUID();
 const phoneSuffix = String(Date.now()).slice(-8);
-const customerPhone = "+21355" + phoneSuffix;
-const adminPhone = "+21356" + phoneSuffix;
+const customerPhone = "+2135" + phoneSuffix;
+const adminPhone = "+2136" + phoneSuffix;
 try {
   await db.query("INSERT INTO user_profiles (id, phone_e164, role) VALUES ($1,$2,'customer'),($3,$4,'admin')", [customerId, customerPhone, adminId, adminPhone]);
   const customerToken = await token(customerId, "customer");
