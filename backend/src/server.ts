@@ -2,7 +2,6 @@ import "dotenv/config";
 import Fastify from "fastify";
 import helmet from "@fastify/helmet";
 import rateLimit from "@fastify/rate-limit";
-import twilio from "twilio";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { SignJWT, jwtVerify, importSPKI, importPKCS8 } from "jose";
@@ -30,7 +29,28 @@ const publicKey = await importSPKI(publicKeyPem, "RS256");
 const privateKeyPem = env.JWT_PRIVATE_KEY_BASE64 ? Buffer.from(env.JWT_PRIVATE_KEY_BASE64, "base64").toString("utf8") : null;
 const privateKey = privateKeyPem ? await importPKCS8(privateKeyPem, "RS256") : null;
 const twilioReady = Boolean(env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN && env.TWILIO_VERIFY_SERVICE_SID);
-const twilioClient = twilioReady ? twilio(env.TWILIO_ACCOUNT_SID!, env.TWILIO_AUTH_TOKEN!) : null;
+
+
+async function twilioVerifyRequest(path: "Verifications" | "VerificationCheck", fields: Record<string, string>): Promise<{ status?: string }> {
+  if (!twilioReady) throw new Error("SMS provider is not configured");
+  const serviceUrl = `https://verify.twilio.com/v2/Services/${encodeURIComponent(env.TWILIO_VERIFY_SERVICE_SID!)}/${path}`;
+  const authorization = Buffer.from(`${env.TWILIO_ACCOUNT_SID!}:${env.TWILIO_AUTH_TOKEN!}`).toString("base64");
+  const response = await fetch(serviceUrl, {
+    method: "POST",
+    headers: {
+      Authorization: `Basic ${authorization}`,
+      "Content-Type": "application/x-www-form-urlencoded"
+    },
+    body: new URLSearchParams(fields),
+    signal: AbortSignal.timeout(12_000)
+  });
+  const raw = await response.text();
+  let data: { status?: string; code?: number } = {};
+  try { data = JSON.parse(raw) as { status?: string; code?: number }; } catch { /* ignore provider response body */ }
+  if (!response.ok) throw new Error(`Twilio Verify request failed with HTTP ${response.status} (code ${data.code ?? "unknown"})`);
+  return data;
+}
+
 const db = new Pool({ connectionString: env.DATABASE_URL, ssl: env.DATABASE_SSL === "true" ? { rejectUnauthorized: true } : undefined, max: 10, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 5_000 });
 const app = Fastify({ logger: true, bodyLimit: 32 * 1024, trustProxy: env.NODE_ENV === "production" });
 await app.register(helmet);
@@ -69,9 +89,9 @@ app.post("/v1/auth/otp/start", { config: { rateLimit: { max: 3, timeWindow: "10 
   if (!parsed.success) return reply.code(400).send({ error: "invalid_phone" });
   const phone = normalizeAlgerianPhone(parsed.data.phone);
   if (!phone) return reply.code(400).send({ error: "unsupported_algerian_mobile_number" });
-  if (!twilioClient || !env.TWILIO_VERIFY_SERVICE_SID) return reply.code(503).send({ error: "sms_provider_not_configured" });
+  if (!twilioReady) return reply.code(503).send({ error: "sms_provider_not_configured" });
   try {
-    const result = await twilioClient.verify.v2.services(env.TWILIO_VERIFY_SERVICE_SID).verifications.create({ to: phone, channel: "sms" });
+    const result = await twilioVerifyRequest("Verifications", { To: phone, Channel: "sms" });
     return reply.code(202).send({ status: result.status, channel: "sms", phoneMasked: `${phone.slice(0,5)}******${phone.slice(-2)}` });
   } catch (error) { request.log.warn({ err: error }, "OTP delivery failed"); return reply.code(502).send({ error: "otp_delivery_failed" }); }
 });
@@ -84,7 +104,7 @@ app.post("/v1/auth/otp/verify", { config: { rateLimit: { max: 5, timeWindow: "10
   if (!twilioClient || !env.TWILIO_VERIFY_SERVICE_SID) return reply.code(503).send({ error: "sms_provider_not_configured" });
   if (!privateKey) return reply.code(503).send({ error: "jwt_signing_key_not_configured" });
   try {
-    const check = await twilioClient.verify.v2.services(env.TWILIO_VERIFY_SERVICE_SID).verificationChecks.create({ to: phone, code: parsed.data.code });
+    const check = await twilioVerifyRequest("VerificationCheck", { To: phone, Code: parsed.data.code });
     if (check.status !== "approved") return reply.code(401).send({ error: "invalid_or_expired_code" });
     const profile = await db.query("INSERT INTO user_profiles (id, phone_e164, role) VALUES ($1, $2, $3) ON CONFLICT (phone_e164) DO UPDATE SET updated_at = NOW() RETURNING id, display_name, phone_e164, role", [randomUUID(), phone, "customer"]);
     const user = profile.rows[0] as { id: string; role: "customer" | "driver" | "admin" };
