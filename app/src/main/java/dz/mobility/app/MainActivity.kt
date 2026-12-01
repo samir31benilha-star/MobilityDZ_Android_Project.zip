@@ -732,10 +732,14 @@ private fun AccountScreen(
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var pendingApplications by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var adminServiceRequests by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(accessToken, userRole) {
         if (userRole == "admin" && !accessToken.isNullOrBlank()) {
-            try { pendingApplications = apiGetAuth("/v1/admin/driver-applications", accessToken).optJSONArray("applications").toRideList() }
+            try {
+                pendingApplications = apiGetAuth("/v1/admin/driver-applications", accessToken).optJSONArray("applications").toRideList()
+                adminServiceRequests = apiGetAuth("/v1/admin/services/requests", accessToken).optJSONArray("requests").toRideList()
+            }
             catch (e: Exception) { message = "تعذر تحميل طلبات السائقين: ${e.message}" }
         }
     }
@@ -774,6 +778,37 @@ private fun AccountScreen(
                                         apiPostAuth("/v1/admin/driver-applications/${application.optString("id")}/review", accessToken.orEmpty(), JSONObject().put("decision", "reject"))
                                         pendingApplications = apiGetAuth("/v1/admin/driver-applications", accessToken.orEmpty()).optJSONArray("applications").toRideList()
                                         message = "تم رفض الطلب."
+                                    } catch (e: Exception) { message = "تعذر الرفض: ${e.message}" }
+                                }
+                            }, modifier = Modifier.weight(1f)) { Text("رفض") }
+                        }
+                    }
+                }
+            }
+            item { Text("طلبات الخدمات", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Dark) }
+            if (adminServiceRequests.isEmpty()) item { Text("لا توجد طلبات خدمات معلقة.", color = Muted) }
+            items(adminServiceRequests, key = { "service-${it.optString("id")}" }) { serviceRequest ->
+                Card(shape = RoundedCornerShape(18.dp)) {
+                    Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("النوع: ${serviceRequest.optString("service_type")} • ${serviceRequest.optString("status")}", fontWeight = FontWeight.Bold, color = Brand)
+                        Text("من: ${serviceRequest.optString("pickup_label", "غير محدد")}  إلى: ${serviceRequest.optString("destination_label", "غير محدد")}")
+                        Text(serviceRequest.optString("details"))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val nextStatus = if (serviceRequest.optString("status") == "submitted") "accepted" else "completed"
+                            Button(onClick = {
+                                scope.launch {
+                                    try {
+                                        apiPostAuth("/v1/admin/services/requests/${serviceRequest.optString("id")}/status", accessToken.orEmpty(), JSONObject().put("status", nextStatus))
+                                        adminServiceRequests = apiGetAuth("/v1/admin/services/requests", accessToken.orEmpty()).optJSONArray("requests").toRideList()
+                                        message = "تم تحديث طلب الخدمة."
+                                    } catch (e: Exception) { message = "تعذر تحديث الطلب: ${e.message}" }
+                                }
+                            }, modifier = Modifier.weight(1f)) { Text(if (nextStatus == "accepted") "قبول" else "إنهاء") }
+                            OutlinedButton(onClick = {
+                                scope.launch {
+                                    try {
+                                        apiPostAuth("/v1/admin/services/requests/${serviceRequest.optString("id")}/status", accessToken.orEmpty(), JSONObject().put("status", "rejected"))
+                                        adminServiceRequests = apiGetAuth("/v1/admin/services/requests", accessToken.orEmpty()).optJSONArray("requests").toRideList()
                                     } catch (e: Exception) { message = "تعذر الرفض: ${e.message}" }
                                 }
                             }, modifier = Modifier.weight(1f)) { Text("رفض") }
