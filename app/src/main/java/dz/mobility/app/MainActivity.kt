@@ -659,7 +659,14 @@ private fun AccountScreen(
     var plate by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    var pendingApplications by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     val scope = rememberCoroutineScope()
+    LaunchedEffect(accessToken, userRole) {
+        if (userRole == "admin" && !accessToken.isNullOrBlank()) {
+            try { pendingApplications = apiGetAuth("/v1/admin/driver-applications", accessToken).optJSONArray("applications").toRideList() }
+            catch (e: Exception) { message = "تعذر تحميل طلبات السائقين: ${e.message}" }
+        }
+    }
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
             Text("الحساب", fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Dark)
@@ -669,6 +676,40 @@ private fun AccountScreen(
                     Text(if (userRole == "driver") "يمكنك استقبال الرحلات من الصفحة الرئيسية." else "يمكنك طلب الانضمام إلى شبكة السائقين.", color = Muted, fontSize = 12.sp)
                 }
             }
+        }
+        if (userRole == "admin") {
+            item { Text("إدارة طلبات السائقين", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Dark) }
+            if (pendingApplications.isEmpty()) item { Text("لا توجد طلبات معلقة حالياً.", color = Muted) }
+            items(pendingApplications, key = { "application-${it.optString("id")}" }) { application ->
+                Card(shape = RoundedCornerShape(18.dp)) {
+                    Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(application.optString("full_name"), fontWeight = FontWeight.Bold, color = Dark)
+                        Text("السيارة: ${application.optString("vehicle_make")} ${application.optString("vehicle_model")} • ${application.optString("vehicle_year")}")
+                        Text("اللون: ${application.optString("vehicle_color")} • التسجيل: ${application.optString("plate_number")}")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = {
+                                scope.launch {
+                                    try {
+                                        apiPostAuth("/v1/admin/driver-applications/${application.optString("id")}/review", accessToken.orEmpty(), JSONObject().put("decision", "approve"))
+                                        pendingApplications = apiGetAuth("/v1/admin/driver-applications", accessToken.orEmpty()).optJSONArray("applications").toRideList()
+                                        message = "تم اعتماد السائق."
+                                    } catch (e: Exception) { message = "تعذر الاعتماد: ${e.message}" }
+                                }
+                            }, modifier = Modifier.weight(1f)) { Text("اعتماد") }
+                            OutlinedButton(onClick = {
+                                scope.launch {
+                                    try {
+                                        apiPostAuth("/v1/admin/driver-applications/${application.optString("id")}/review", accessToken.orEmpty(), JSONObject().put("decision", "reject"))
+                                        pendingApplications = apiGetAuth("/v1/admin/driver-applications", accessToken.orEmpty()).optJSONArray("applications").toRideList()
+                                        message = "تم رفض الطلب."
+                                    } catch (e: Exception) { message = "تعذر الرفض: ${e.message}" }
+                                }
+                            }, modifier = Modifier.weight(1f)) { Text("رفض") }
+                        }
+                    }
+                }
+            }
+            message?.let { item { Text(it, color = if (it.startsWith("تعذر")) Color(0xFFB42318) else Brand, fontSize = 12.sp) } }
         }
         if (userRole == "customer" && !accessToken.isNullOrBlank()) item {
             Card(shape = RoundedCornerShape(18.dp)) {
