@@ -25,6 +25,8 @@ Copy `.env.example` to `.env` locally, or set values as hosting secrets. Keep `J
 - `POST /v1/driver/rides/:id/accept` — transactionally accept one available ride.
 - `POST /v1/driver/rides/:id/status` — transition accepted → driver_arrived → in_progress → completed.
 - `POST /v1/rides/:id/cancel` — customer can cancel a ride while it is still requested.
+- `POST /v1/driver/location` — approved driver submits a validated GPS location.
+- `GET /v1/rides/:id/location` — ride participants can retrieve the assigned driver's latest location.
 ## Production limitations
 - Verify sender registration, country permissions, pricing, and delivery on Mobilis, Djezzy, and Ooredoo before launch.
 - Add distributed per-phone throttling, abuse detection, monitoring, HTTPS deployment, backups, key rotation, privacy policy, and security review.
