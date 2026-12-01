@@ -1,0 +1,42 @@
+databases:
+  - name: mobility-dz-db
+    plan: basic-256mb
+    databaseName: mobility_dz
+    user: mobility_dz
+
+services:
+  - type: web
+    name: mobility-dz-api
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: PORT
+        value: 8080
+      - key: DATABASE_URL
+        fromDatabase:
+          name: mobility-dz-db
+          property: connectionString
+      - key: DATABASE_SSL
+        value: "false"
+      - key: JWT_ISSUER
+        sync: false
+      - key: JWT_AUDIENCE
+        value: mobility-dz-api
+      - key: JWT_PUBLIC_KEY_BASE64
+        sync: false
+      - key: JWT_PRIVATE_KEY_BASE64
+        sync: false
+      - key: TWILIO_ACCOUNT_SID
+        sync: false
+      - key: TWILIO_AUTH_TOKEN
+        sync: false
+      - key: TWILIO_VERIFY_SERVICE_SID
+        sync: false
+      - key: ACCESS_TOKEN_TTL_SECONDS
+        value: "3600"
