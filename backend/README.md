@@ -31,3 +31,13 @@ Copy `.env.example` to `.env` locally, or set values as hosting secrets. Keep `J
 - Android supports customer OTP, authenticated ride creation, driver applications, and an authenticated driver ride inbox/lifecycle. Live GPS, driver document upload, automatic matching, and push notifications are not implemented yet.
 - Driver application approval requires a separately provisioned administrator account; no default admin account is created.
 - CI type-checks the backend; it does not send real SMS.
+
+## Initial administrator setup
+
+1. First sign in to the Android app using the phone number that should own the administrator account. OTP verification creates the profile.
+2. In the backend hosting environment, set the secret/environment variable `ADMIN_PHONE_E164` to that verified number in `+213...` format.
+3. Run `npm run promote-admin` from the backend directory in a secure one-off command environment.
+4. Sign out and sign in again to receive a fresh token with the admin role.
+5. Admin APIs can then review pending driver applications.
+
+Never promote an unverified number. Do not commit the phone number or database credentials.
