@@ -248,7 +248,7 @@ private fun MobilityApp() {
                     rideClass, { rideClass = it }, activeRide, { activeRide = it }, accessToken
                 )
                 MainTab.ACTIVITY -> ActivityScreen(Modifier.padding(padding), activeRide, accessToken)
-                MainTab.SERVICES -> ServicesScreen(Modifier.padding(padding), { selectedService = it })
+                MainTab.SERVICES -> ServicesScreen(Modifier.padding(padding), selectedService, accessToken, { selectedService = it }, { selectedService = "" })
                 MainTab.ACCOUNT -> AccountScreen(Modifier.padding(padding), accessToken, userRole, { tab = MainTab.SETTINGS }, { clearAccessToken(context); accessToken = null; demoMode = false })
                 MainTab.SETTINGS -> SettingsScreen(Modifier.padding(padding))
             }
@@ -611,15 +611,26 @@ private fun ActivityScreen(modifier: Modifier = Modifier, activeRide: Boolean, a
     }
 }
 
+
 @Composable
-private fun ServicesScreen(modifier: Modifier = Modifier, onSelect: (String) -> Unit) {
+private fun ServicesScreen(
+    modifier: Modifier = Modifier,
+    selectedService: String,
+    accessToken: String?,
+    onSelect: (String) -> Unit,
+    onBack: () -> Unit
+) {
+    if (selectedService.isNotBlank()) {
+        ServiceRequestForm(modifier, selectedService, accessToken, onBack)
+        return
+    }
     val services = listOf(
         Triple("النقل داخل المدينة", "حجز سيارة والتنقل اليومي", Icons.Default.LocalTaxi),
-        Triple("بين المدن", "البحث عن رحلات بين الولايات", Icons.Default.DirectionsBus),
+        Triple("بين المدن", "طلب رحلة بين الولايات", Icons.Default.DirectionsBus),
         Triple("توصيل الطرود", "إرسال واستلام الطرود", Icons.Default.LocalShipping),
-        Triple("المتاجر", "تصفح المنتجات والطلب", Icons.Default.ShoppingBag),
-        Triple("المحفظة", "الرصيد والمعاملات", Icons.Default.AccountBalanceWallet),
-        Triple("الدعم", "المساعدة ومتابعة الشكاوى", Icons.Default.SupportAgent)
+        Triple("المتاجر", "إرسال طلب شراء أو توصيل", Icons.Default.ShoppingBag),
+        Triple("المحفظة", "الرصيد ووسائل الدفع", Icons.Default.AccountBalanceWallet),
+        Triple("الدعم", "إرسال طلب مساعدة", Icons.Default.SupportAgent)
     )
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { Text("الخدمات", fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Dark) }
@@ -642,6 +653,67 @@ private fun ServicesScreen(modifier: Modifier = Modifier, onSelect: (String) -> 
     }
 }
 
+@Composable
+private fun ServiceRequestForm(modifier: Modifier, service: String, accessToken: String?, onBack: () -> Unit) {
+    var pickup by remember { mutableStateOf("") }
+    var destination by remember { mutableStateOf("") }
+    var details by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val serviceType = when (service) {
+        "بين المدن" -> "intercity"
+        "توصيل الطرود" -> "parcel"
+        "المتاجر" -> "marketplace"
+        "الدعم" -> "support"
+        else -> ""
+    }
+    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            TextButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null); Spacer(Modifier.width(6.dp)); Text("رجوع للخدمات") }
+            Text(service, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Dark)
+        }
+        if (service == "المحفظة") item {
+            Card { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("المحفظة والدفع الإلكتروني غير مفعّلين بعد.", fontWeight = FontWeight.Bold, color = Dark)
+                Text("سيتم ربط الدفع بعد إعداد مزود دفع معتمد واختبار عمليات الدفع والاسترجاع.", color = Muted, fontSize = 12.sp)
+            } }
+        } else if (serviceType.isNotBlank()) {
+            item {
+                Card(shape = RoundedCornerShape(18.dp)) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (service == "بين المدن" || service == "توصيل الطرود") {
+                            OutlinedTextField(pickup, { pickup = it }, label = { Text("نقطة الانطلاق") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                            OutlinedTextField(destination, { destination = it }, label = { Text("الوجهة") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                        }
+                        OutlinedTextField(details, { details = it }, label = { Text(if (service == "الدعم") "اشرح المشكلة" else "تفاصيل الطلب") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
+                        Text("سيُحفظ الطلب في الخادم ليتمكن فريق الإدارة من متابعته. الإرسال لا يعني تأكيد الحجز أو توفر الخدمة.", color = Muted, fontSize = 11.sp)
+                        Button(onClick = {
+                            val token = accessToken
+                            if (token.isNullOrBlank()) {
+                                message = "يجب تسجيل الدخول الحقيقي قبل إرسال الطلب."
+                            } else {
+                                scope.launch {
+                                    busy = true
+                                    try {
+                                        val payload = JSONObject().put("serviceType", serviceType).put("pickup", pickup).put("destination", destination).put("details", details)
+                                        val result = apiPostAuth("/v1/services/requests", token, payload)
+                                        val request = result.optJSONObject("request")
+                                        message = "تم حفظ الطلب. رقم الطلب: ${request?.optString("id") ?: "تم"}"
+                                    } catch (e: Exception) { message = "تعذر إرسال الطلب: ${e.message}" }
+                                    finally { busy = false }
+                                }
+                            }
+                        }, enabled = !busy && details.trim().length >= 5 && (service != "بين المدن" || (pickup.isNotBlank() && destination.isNotBlank())), modifier = Modifier.fillMaxWidth()) {
+                            if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("إرسال الطلب")
+                        }
+                        message?.let { Text(it, color = if (it.startsWith("تعذر") || it.startsWith("يجب")) Color(0xFFB42318) else Brand, fontSize = 12.sp) }
+                    }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun AccountScreen(
