@@ -92,7 +92,7 @@ private suspend fun apiGetAuth(path: String, token: String): JSONObject = withCo
     }
 }
 private suspend fun apiPostAuth(path: String, token: String, payload: JSONObject = JSONObject()): JSONObject = withContext(Dispatchers.IO) {
-    val base = BuildConfig.API_BASE_URL.trim().trimEnd('/')
+    val base = effectiveApiBaseUrl()
     if (base.isBlank()) throw IOException("عنوان الخادم غير مضبوط.")
     val body = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
     val request = Request.Builder().url("$base$path").header("Authorization", "Bearer $token").post(body).build()
@@ -105,7 +105,7 @@ private suspend fun apiPostAuth(path: String, token: String, payload: JSONObject
 }
 
 private suspend fun createRideRequest(token: String, pickup: String, destination: String, rideClass: String): JSONObject = withContext(Dispatchers.IO) {
-    val base = BuildConfig.API_BASE_URL.trim().trimEnd('/')
+    val base = effectiveApiBaseUrl()
     if (base.isBlank()) throw IOException("عنوان الخادم غير مضبوط.")
     val payload = JSONObject().put("pickup", pickup).put("destination", destination).put("rideClass", rideClass)
     val body = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
@@ -119,7 +119,7 @@ private suspend fun createRideRequest(token: String, pickup: String, destination
 }
 
 private suspend fun otpPost(path: String, payload: JSONObject): JSONObject = withContext(Dispatchers.IO) {
-    val base = BuildConfig.API_BASE_URL.trim().trimEnd('/')
+    val base = effectiveApiBaseUrl()
     if (base.isBlank()) throw IOException("عنوان الخادم غير مضبوط. يجب نشر API وضبط MOBILITY_API_BASE_URL.")
     val body = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
     val request = Request.Builder().url("$base$path").post(body).build()
